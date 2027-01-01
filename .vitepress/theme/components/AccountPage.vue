@@ -25,6 +25,7 @@ import {
   Sparkles,
   User,
 } from 'lucide-vue-next'
+import MyNodesPanel from './MyNodesPanel.vue'
 import SiteFooter from './SiteFooter.vue'
 import {
   DEFAULT_API_BASE,
@@ -1026,6 +1027,9 @@ onMounted(async () => {
             </div>
           </div>
         </section>
+
+        <!-- 我的工作节点（仅展示当前登录用户本人绑定的节点，严格归属权隔离） -->
+        <MyNodesPanel />
       </template>
     </div>
 

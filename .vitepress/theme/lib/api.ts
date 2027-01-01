@@ -928,6 +928,144 @@ export async function adminSaveNodeBinding(payload: {
   )
 }
 
+export interface NodeScheduleOverride {
+  paused: boolean
+  free_quota_only: boolean
+  gp_cost_willingness?: number | null
+  max_daily_gp?: number | null
+  updated_at?: number
+}
+
+export interface MyNodeItem extends NodeBindingItem {
+  online: boolean
+  today_gp: number
+  override: NodeScheduleOverride | null
+  info: (AdminNodeInfo & {
+    paused?: boolean
+    free_quota_only?: boolean
+    max_gp_cost?: number | null
+    remote_control_enabled?: boolean
+    allow_cookie_update?: boolean
+  }) | null
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+/**
+ * 在浏览器本地用节点主独占的 remote_control.secret 计算 HMAC-SHA256 签名；
+ * 口令本身绝不离开浏览器，与 Go 节点侧 model.VerifyConfigUpdateSignature 字节级一致。
+ */
+export async function signNodeConfigUpdateInBrowser(
+  secret: string,
+  payload: {
+    node_id: string
+    request_id: string
+    timestamp: number
+    paused?: boolean
+    free_quota_only?: boolean
+    gp_cost_willingness?: number
+    max_gp_cost?: number
+    cookie?: string
+  }
+): Promise<string> {
+  const boolStr = (v?: boolean) => (v === undefined ? '' : v ? 'true' : 'false')
+  const intStr = (v?: number) => (v === undefined ? '' : String(v))
+  const cookieHash = payload.cookie ? await sha256Hex(payload.cookie) : ''
+  const canonical = [
+    'aah-node-ctrl-v1',
+    payload.node_id,
+    payload.request_id,
+    String(payload.timestamp),
+    boolStr(payload.paused),
+    boolStr(payload.free_quota_only),
+    intStr(payload.gp_cost_willingness),
+    intStr(payload.max_gp_cost),
+    cookieHash,
+  ].join('\n')
+
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  )
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(canonical))
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+export async function getMyNodes(): Promise<{
+  db_enabled: boolean
+  control_supported: boolean
+  nodes: MyNodeItem[]
+}> {
+  if (!state.apiKey) throw new Error('请先登录')
+  return await requestJson('/api/my-nodes', { method: 'GET' }, state.apiKey)
+}
+
+export async function updateMyNodeOverride(payload: {
+  node_id: string
+  paused: boolean
+  free_quota_only: boolean
+  gp_cost_willingness?: number | null
+  max_daily_gp?: number | null
+}): Promise<{ success: boolean }> {
+  if (!state.apiKey) throw new Error('请先登录')
+  return await requestJson(
+    '/api/my-nodes',
+    { method: 'PUT', body: JSON.stringify(payload) },
+    state.apiKey
+  )
+}
+
+export async function sendMyNodeRemoteConfig(
+  secret: string,
+  payload: {
+    node_id: string
+    paused?: boolean
+    free_quota_only?: boolean
+    gp_cost_willingness?: number
+    max_gp_cost?: number
+    cookie?: string
+  }
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  if (!state.apiKey) throw new Error('请先登录')
+  const cleanSecret = secret.trim()
+  if (cleanSecret.length < 8) {
+    throw new Error('请输入节点本地配置的 remote_control.secret（至少 8 位）')
+  }
+  const request_id =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+  const timestamp = Math.floor(Date.now() / 1000)
+  const reqBody = {
+    request_id,
+    node_id: payload.node_id,
+    timestamp,
+    ...(payload.paused !== undefined ? { paused: payload.paused } : {}),
+    ...(payload.free_quota_only !== undefined ? { free_quota_only: payload.free_quota_only } : {}),
+    ...(payload.gp_cost_willingness !== undefined
+      ? { gp_cost_willingness: payload.gp_cost_willingness }
+      : {}),
+    ...(payload.max_gp_cost !== undefined ? { max_gp_cost: payload.max_gp_cost } : {}),
+    ...(payload.cookie ? { cookie: payload.cookie } : {}),
+  }
+  const signature = await signNodeConfigUpdateInBrowser(cleanSecret, reqBody)
+  return await requestJson(
+    '/api/my-nodes',
+    { method: 'POST', body: JSON.stringify({ ...reqBody, signature }) },
+    state.apiKey
+  )
+}
+
 export async function adminDeleteNodeBinding(
   nodeId: string,
   revokePrivilege = false
@@ -1007,5 +1145,8 @@ export function useAuthStore() {
     adminSuggestNodeId,
     adminSaveNodeBinding,
     adminDeleteNodeBinding,
+    getMyNodes,
+    updateMyNodeOverride,
+    sendMyNodeRemoteConfig,
   }
 }
