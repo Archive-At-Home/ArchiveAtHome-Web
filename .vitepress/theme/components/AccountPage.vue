@@ -621,7 +621,7 @@ onMounted(async () => {
                 <span class="aah-mono">{{ formatDate(state.user?.last_used_at) }}</span>
               </div>
               <div class="meta-row">
-                <span>当前节点后端</span>
+                <span>当前 API 服务</span>
                 <span class="aah-mono truncate">{{ state.apiBase }}</span>
               </div>
             </div>
@@ -1028,8 +1028,8 @@ onMounted(async () => {
           </div>
         </section>
 
-        <!-- 我的工作节点（仅展示当前登录用户本人绑定的节点，严格归属权隔离） -->
-        <MyNodesPanel />
+        <!-- 我的工作节点（仅节点拥有者及以上可见，严格归属权隔离） -->
+        <MyNodesPanel v-if="canViewMonitor" />
       </template>
     </div>
 

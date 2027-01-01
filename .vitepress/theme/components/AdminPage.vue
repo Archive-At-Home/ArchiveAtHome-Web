@@ -959,16 +959,16 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
 <template>
   <div>
     <div class="aah-container-narrow">
-      <!-- 权限守卫：仅允许管理员或特权用户进入 -->
+      <!-- 权限守卫：仅允许节点拥有者及以上进入 -->
       <template v-if="!canViewMonitor">
         <div class="admin-hero">
           <span class="aah-badge aah-badge-rose">
             <Lock :size="13" />
             <span>访问受限</span>
           </span>
-          <h1 class="aah-page-title">仅限管理员与特权用户访问</h1>
+          <h1 class="aah-page-title">访问受限</h1>
           <p class="aah-page-desc">
-            管理后台对 <code>ADMIN_TG_IDS</code> 管理员开放全部能力，对 <code>PRIVILEGED_TG_IDS</code> 特权用户仅开放点击统计与在线节点状态查看。
+            当前页面仅限受邀成员访问。
           </p>
         </div>
 
@@ -980,11 +980,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
           <template v-else-if="isLoggedIn">
             <div class="aah-alert aah-alert-rose">
               <AlertCircle :size="17" class="shrink-icon" />
-              <span>
-                当前登录账号（{{ state.user?.nickname || state.user?.id }}
-                <template v-if="state.user?.telegram_id">，TG ID: {{ state.user.telegram_id }}</template>
-                ）不在管理员或特权用户白名单中。
-              </span>
+              <span>当前登录账号无权访问此页面。</span>
             </div>
             <a href="/account" class="aah-btn aah-btn-secondary submit-btn">
               <span>返回账户控制台</span>
@@ -992,7 +988,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
           </template>
           <template v-else>
             <p class="token-tip">
-              请先前往账户中心完成登录，白名单内的管理员或特权用户将自动进入对应视图。
+              请先前往账户控制台完成登录。
             </p>
             <a href="/account" class="aah-btn aah-btn-telegram submit-btn">
               <Send :size="16" />
@@ -1002,7 +998,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
         </div>
       </template>
 
-      <!-- 管理员或特权用户已登录 -->
+      <!-- 节点拥有者 / 特权用户 / 管理员已登录 -->
       <template v-else>
         <div class="admin-header">
           <div>
@@ -1013,7 +1009,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
               </span>
               <span v-else class="aah-badge aah-badge-sky">
                 <Shield :size="13" />
-                <span>特权用户 · 只读监控{{ state.user?.telegram_id ? ` · TG ${state.user.telegram_id}` : '' }}</span>
+                <span>{{ state.serverRoleTier === 'node_owner' ? '节点拥有者' : '特权用户' }} · 只读监控{{ state.user?.telegram_id ? ` · TG ${state.user.telegram_id}` : '' }}</span>
               </span>
               <span class="aah-badge aah-badge-indigo">{{ connectionModeLabel }}</span>
             </div>
@@ -1022,7 +1018,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
               {{
                 isSiteAdmin
                   ? '集成节点监控、用户权限管理、ED25519 节点签发与官方域名邮件收发。'
-                  : '特权用户只读视图：仅可查看在线工作节点实时状态与访客点击统计，其他管理操作已禁用。'
+                  : '只读监控视图：可查看在线工作节点实时状态与统计信息，其他管理操作已禁用。'
               }}
             </p>
           </div>
