@@ -7,6 +7,24 @@ import {
   verifyAdminByApiKey,
 } from '../../../server-lib/admin-auth.js'
 
+const VALID_NODE_ID_RE = /^[a-zA-Z0-9._-]{1,64}$/
+const VALID_TG_USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/
+
+function sanitizeDisplayText(raw, maxLen = 80) {
+  if (!raw) return ''
+  return String(raw)
+    .replace(/[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen)
+}
+
+function normalizeTgUsername(raw) {
+  if (!raw) return null
+  const clean = String(raw).trim().replace(/^@/, '')
+  return VALID_TG_USERNAME_RE.test(clean) ? clean : null
+}
+
 function sanitizeSlug(raw) {
   if (!raw) return ''
   return String(raw)
@@ -137,14 +155,20 @@ export async function onRequestPost(context) {
   await ensureManagementSchema(db)
 
   let ownerTgId = String(body?.owner_tg_id || '').trim()
-  let ownerUsername = String(body?.owner_username || '').trim().replace(/^@/, '') || null
-  let ownerName = String(body?.owner_name || '').trim() || null
+  let ownerUsername = normalizeTgUsername(body?.owner_username)
+  let ownerName = sanitizeDisplayText(body?.owner_name, 64) || null
 
   // 允许在 owner_tg_id 框里直接填 @username，自动从共享 D1 目录反查
   if (ownerTgId.startsWith('@')) {
-    const cleanU = ownerTgId.slice(1).toLowerCase()
+    const cleanU = normalizeTgUsername(ownerTgId)
+    if (!cleanU) {
+      return new Response(
+        JSON.stringify({ error: '无效的 Telegram @用户名格式（仅允许 3-32 位字母、数字和下划线）' }),
+        { status: 400, headers: JSON_HEADERS }
+      )
+    }
     const found = await db
-      .prepare('SELECT tg_user_id, username, display_name FROM tg_user_directory WHERE LOWER(username) = ? ORDER BY updated_at DESC LIMIT 1')
+      .prepare('SELECT tg_user_id, username, display_name FROM tg_user_directory WHERE LOWER(username) = LOWER(?) ORDER BY updated_at DESC LIMIT 1')
       .bind(cleanU)
       .first()
     if (!found?.tg_user_id) {
@@ -192,15 +216,15 @@ export async function onRequestPost(context) {
   }
 
   const rawNodeId = String(body?.node_id || '').trim()
-  if (rawNodeId.includes(':')) {
-    return new Response(JSON.stringify({ error: 'Node ID 不能包含冒号 (:)' }), {
-      status: 400,
-      headers: JSON_HEADERS,
-    })
+  if (rawNodeId && !VALID_NODE_ID_RE.test(rawNodeId)) {
+    return new Response(
+      JSON.stringify({ error: 'Node ID 仅允许 1-64 位英文字母、数字、点(.)、下划线(_)和短横线(-)，不支持空格、冒号或 Emoji' }),
+      { status: 400, headers: JSON_HEADERS }
+    )
   }
   const nodeId = rawNodeId || (await generateAvailableNodeId(db, ownerTgId, ownerUsername))
   const note =
-    String(body?.note || '').trim().slice(0, 120) ||
+    sanitizeDisplayText(body?.note, 80) ||
     ownerName ||
     (ownerUsername ? `@${ownerUsername}` : `TG ${ownerTgId}`)
 

@@ -378,7 +378,9 @@ function bytesToB64(bytes: Uint8Array): string {
 async function signLocallyInBrowser(privB64: string, nodeId: string): Promise<NodeSignResult> {
   const cleanId = nodeId.trim()
   if (!cleanId) throw new Error('请输入 Node ID')
-  if (cleanId.includes(':')) throw new Error('Node ID 不能包含冒号 (:)')
+  if (!/^[a-zA-Z0-9._-]{1,64}$/.test(cleanId)) {
+    throw new Error('Node ID 仅允许 1-64 位英文字母、数字、点(.)、下划线(_)和短横线(-)，不支持空格、冒号或 Emoji')
+  }
 
   const raw = b64ToBytes(privB64)
   let pkcs8: Uint8Array

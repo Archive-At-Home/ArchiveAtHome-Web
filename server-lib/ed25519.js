@@ -48,13 +48,15 @@ function toPkcs8Ed25519(rawKeyBytes) {
   )
 }
 
+const VALID_NODE_ID_RE = /^[a-zA-Z0-9._-]{1,64}$/
+
 export async function signNodeId(privateKeyBase64, nodeId) {
   const cleanNodeId = String(nodeId || '').trim()
   if (!cleanNodeId) {
     throw new Error('Node ID 不能为空')
   }
-  if (cleanNodeId.includes(':')) {
-    throw new Error('Node ID 不能包含冒号 (:)')
+  if (!VALID_NODE_ID_RE.test(cleanNodeId)) {
+    throw new Error('Node ID 仅允许 1-64 位英文字母、数字、点(.)、下划线(_)和短横线(-)，不支持空格、冒号或 Emoji')
   }
 
   const rawBytes = base64ToBytes(privateKeyBase64)
