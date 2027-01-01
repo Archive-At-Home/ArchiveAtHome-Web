@@ -309,7 +309,7 @@ watch(isSiteAdmin, async (allowed) => {
               请前往 Cloudflare Pages 项目 → <strong>Settings → Environment variables</strong>，添加以下变量并重新部署即可实现完全免密直连：
             </p>
             <ul>
-              <li><code>ADMIN_TG_IDS</code>（明文）：管理员 Telegram ID 列表，例如 <code>8282768277</code>（多人用英文逗号分隔）</li>
+              <li><code>ADMIN_TG_IDS</code>（明文）：管理员 Telegram ID 列表，例如 <code>123456789</code>（多人用英文逗号分隔）</li>
               <li><code>ADMIN_TOKEN</code>（建议加密 Secret）：从后端服务器获取的管理员 Token</li>
             </ul>
             <button

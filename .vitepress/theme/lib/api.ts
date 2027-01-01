@@ -2,9 +2,6 @@ import { reactive, computed } from 'vue'
 
 export const DEFAULT_API_BASE = 'https://api.archive-at-home.org'
 
-// 线上以 Cloudflare Pages 环境变量 ADMIN_TG_IDS 为准；此处仅作本地无 CF Functions 预览时的兜底
-export const FALLBACK_ADMIN_TG_IDS: number[] = [8282768277]
-
 // 预留的邮箱认证功能开关（后端开启 EMAIL_AUTH_ENABLED 后即可直接使用）
 export const EMAIL_AUTH_RESERVED = true
 
@@ -473,12 +470,7 @@ export async function adminSetUserLevel(
 
 export function useAuthStore() {
   const isLoggedIn = computed(() => Boolean(state.user && state.apiKey))
-  const isSiteAdmin = computed(() => {
-    if (!isLoggedIn.value) return false
-    if (state.serverIsAdmin !== null) return state.serverIsAdmin
-    const tgId = state.user?.telegram_id
-    return tgId != null && FALLBACK_ADMIN_TG_IDS.includes(Number(tgId))
-  })
+  const isSiteAdmin = computed(() => Boolean(isLoggedIn.value && state.serverIsAdmin === true))
   return {
     state,
     isLoggedIn,

@@ -1,5 +1,4 @@
 export const DEFAULT_API_BASE = 'https://api.archive-at-home.org'
-export const DEFAULT_ADMIN_TG_IDS = ['8282768277']
 
 export const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -16,12 +15,12 @@ export function getApiBase(env) {
 
 export function getAllowedAdminTgIds(env) {
   const raw = env?.ADMIN_TG_IDS
-  if (!raw || typeof raw !== 'string') return new Set(DEFAULT_ADMIN_TG_IDS)
+  if (!raw || typeof raw !== 'string') return new Set()
   const list = raw
     .split(/[\s,;]+/)
     .map((s) => s.trim())
     .filter(Boolean)
-  return new Set(list.length ? list : DEFAULT_ADMIN_TG_IDS)
+  return new Set(list)
 }
 
 export async function verifyAdminByApiKey(request, env) {
