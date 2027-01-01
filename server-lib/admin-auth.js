@@ -102,6 +102,40 @@ export async function ensureManagementSchema(db) {
         updated_at INTEGER NOT NULL
       )`
     ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS tg_user_directory (
+        tg_user_id TEXT PRIMARY KEY,
+        username TEXT,
+        display_name TEXT,
+        updated_at INTEGER NOT NULL
+      )`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_tg_user_dir_username ON tg_user_directory (LOWER(username))`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS node_bindings (
+        node_id TEXT PRIMARY KEY,
+        owner_tg_id TEXT NOT NULL,
+        owner_username TEXT,
+        owner_name TEXT,
+        note TEXT,
+        delivery_status TEXT NOT NULL DEFAULT 'none',
+        pending_signature TEXT,
+        pending_auth_token TEXT,
+        pending_config_yaml TEXT,
+        delivered_at INTEGER,
+        created_by TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_node_bindings_owner ON node_bindings (owner_tg_id)`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_node_bindings_pending ON node_bindings (owner_tg_id, delivery_status)`
+    ),
   ])
   rolesSchemaReady = true
 }

@@ -864,6 +864,82 @@ export async function adminSavePartnerBot(payload: {
   )
 }
 
+export interface NodeBindingItem {
+  node_id: string
+  owner_tg_id?: string
+  owner_username?: string | null
+  owner_name?: string | null
+  note: string | null
+  delivery_status?: 'none' | 'pending' | 'sent' | string
+  delivered_at?: number | null
+  created_by?: string | null
+  created_at?: number
+  updated_at?: number
+}
+
+export async function adminGetNodeBindings(): Promise<{
+  db_enabled: boolean
+  nodes: NodeBindingItem[]
+}> {
+  if (!state.apiKey) throw new Error('请先登录授权账号')
+  return await requestJson('/api/admin/nodes', { method: 'GET' }, state.apiKey)
+}
+
+export async function adminSuggestNodeId(ownerTgIdOrUsername: string): Promise<{
+  ok: boolean
+  node_id: string
+  owner_tg_id: string
+  owner_username: string | null
+  owner_name: string | null
+}> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    '/api/admin/nodes',
+    {
+      method: 'POST',
+      body: JSON.stringify({ action: 'suggest_id', owner_tg_id: ownerTgIdOrUsername.trim() }),
+    },
+    state.apiKey
+  )
+}
+
+export async function adminSaveNodeBinding(payload: {
+  node_id?: string
+  owner_tg_id: string
+  owner_username?: string | null
+  owner_name?: string | null
+  note?: string
+  auto_privilege?: boolean
+  queue_for_bot?: boolean
+  pending_signature?: string
+  pending_auth_token?: string
+  pending_config_yaml?: string
+}): Promise<{
+  ok: boolean
+  node: NodeBindingItem
+  privilege: string
+  claim_link: string
+}> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    '/api/admin/nodes',
+    { method: 'POST', body: JSON.stringify(payload) },
+    state.apiKey
+  )
+}
+
+export async function adminDeleteNodeBinding(
+  nodeId: string,
+  revokePrivilege = false
+): Promise<{ ok: boolean; revoked_privilege: boolean }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    `/api/admin/nodes?node_id=${encodeURIComponent(nodeId)}${revokePrivilege ? '&revoke_privilege=1' : ''}`,
+    { method: 'DELETE' },
+    state.apiKey
+  )
+}
+
 export async function adminDeletePartnerBot(clientId: string): Promise<{ ok: boolean }> {
   if (!state.apiKey) throw new Error('请先登录管理员账号')
   return await requestJson(
@@ -927,5 +1003,9 @@ export function useAuthStore() {
     adminGetPartnerBots,
     adminSavePartnerBot,
     adminDeletePartnerBot,
+    adminGetNodeBindings,
+    adminSuggestNodeId,
+    adminSaveNodeBinding,
+    adminDeleteNodeBinding,
   }
 }

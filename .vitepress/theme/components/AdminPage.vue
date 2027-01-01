@@ -35,6 +35,7 @@ import SiteFooter from './SiteFooter.vue'
 import {
   type AdminHealthResponse,
   type MailMessageRecord,
+  type NodeBindingItem,
   type NodeSignResult,
   type PartnerBotItem,
   type RedeemCodeItem,
@@ -73,6 +74,10 @@ const {
   adminGetPartnerBots,
   adminSavePartnerBot,
   adminDeletePartnerBot,
+  adminGetNodeBindings,
+  adminSuggestNodeId,
+  adminSaveNodeBinding,
+  adminDeleteNodeBinding,
 } = useAuthStore()
 
 // Workspace active tab
@@ -138,8 +143,13 @@ const editLevel = ref<number>(0)
 const savingStatus = ref(false)
 const savingLevel = ref(false)
 
-// Node ED25519 Signing
+// Node ED25519 Signing & TG Bindings
 const signNodeIdInput = ref('')
+const signOwnerTgId = ref('')
+const signNodeNote = ref('')
+const signAutoPrivilege = ref(true)
+const signQueueForBot = ref(true)
+const signClaimLink = ref('')
 const signMode = ref<'server' | 'local'>('server')
 const localPrivKey = ref('')
 const signingNode = ref(false)
@@ -147,6 +157,19 @@ const signResult = ref<NodeSignResult | null>(null)
 const copiedTag = ref('')
 const generatedKeypair = ref<{ publicKey: string; privateKey: string } | null>(null)
 const generatingKeypair = ref(false)
+
+// Node bindings registry (shared D1 with @ArchiveAtHome_Loginbot)
+const nodeBindings = ref<NodeBindingItem[]>([])
+const loadingBindings = ref(false)
+const quickBindNodeId = ref('')
+const quickBindOwner = ref('')
+const quickBindNote = ref('')
+const savingBinding = ref(false)
+const nodeBindingMap = computed(() => {
+  const m = new Map<string, NodeBindingItem>()
+  for (const b of nodeBindings.value) m.set(b.node_id, b)
+  return m
+})
 
 // Mail center
 const WEBMAIL_STORAGE_KEY = 'aah_admin_webmail_url'
@@ -382,27 +405,84 @@ async function signLocallyInBrowser(privB64: string, nodeId: string): Promise<No
   }
 }
 
+async function loadNodeBindings() {
+  if (!canViewMonitor.value) return
+  loadingBindings.value = true
+  try {
+    const res = await adminGetNodeBindings()
+    nodeBindings.value = res.nodes || []
+  } catch {
+    // ignore if D1 not configured
+  } finally {
+    loadingBindings.value = false
+  }
+}
+
 async function handleSignNode() {
   adminError.value = ''
   adminNotice.value = ''
   signResult.value = null
+  signClaimLink.value = ''
 
-  if (!signNodeIdInput.value.trim()) {
-    adminError.value = '请输入要签发的 Node ID（例如 node-005）'
+  const ownerInput = signOwnerTgId.value.trim()
+  let targetNodeId = signNodeIdInput.value.trim()
+  let resolvedOwnerTgId = ownerInput
+  let resolvedOwnerUsername: string | null = null
+  let resolvedOwnerName: string | null = null
+
+  if (!targetNodeId && !ownerInput) {
+    adminError.value = '请填写 Node ID，或填写节点主 TG ID（留空 Node ID 将自动生成）'
     return
   }
 
   signingNode.value = true
   try {
+    if (!targetNodeId && ownerInput) {
+      const suggestion = await adminSuggestNodeId(ownerInput)
+      targetNodeId = suggestion.node_id
+      signNodeIdInput.value = targetNodeId
+      resolvedOwnerTgId = suggestion.owner_tg_id
+      resolvedOwnerUsername = suggestion.owner_username
+      resolvedOwnerName = suggestion.owner_name
+    }
+
     if (signMode.value === 'server') {
-      signResult.value = await adminSignNode(signNodeIdInput.value)
-      adminNotice.value = `已通过 Cloudflare 服务端私钥为 ${signResult.value.node_id} 生成签名`
+      signResult.value = await adminSignNode(targetNodeId)
     } else {
       if (!localPrivKey.value.trim()) {
         throw new Error('请粘贴 ED25519 私钥（仅在本地浏览器内存计算，绝不上传）')
       }
-      signResult.value = await signLocallyInBrowser(localPrivKey.value, signNodeIdInput.value)
-      adminNotice.value = `已在本地浏览器离线为 ${signResult.value.node_id} 生成签名`
+      signResult.value = await signLocallyInBrowser(localPrivKey.value, targetNodeId)
+    }
+
+    const modeLabel = signMode.value === 'server' ? 'Cloudflare 服务端私钥' : '本地浏览器离线'
+    if (ownerInput && signResult.value) {
+      const bindRes = await adminSaveNodeBinding({
+        node_id: signResult.value.node_id,
+        owner_tg_id: resolvedOwnerTgId,
+        owner_username: resolvedOwnerUsername,
+        owner_name: resolvedOwnerName,
+        note: signNodeNote.value.trim() || undefined,
+        auto_privilege: signAutoPrivilege.value,
+        queue_for_bot: signQueueForBot.value,
+        pending_signature: signQueueForBot.value ? signResult.value.signature : undefined,
+        pending_auth_token: signQueueForBot.value ? signResult.value.auth_token : undefined,
+        pending_config_yaml: signQueueForBot.value ? signResult.value.config_yaml : undefined,
+      })
+      if (signQueueForBot.value) {
+        signClaimLink.value = bindRes.claim_link
+      }
+      const privMsg =
+        bindRes.privilege === 'promoted'
+          ? '，并已自动提权为特权成员'
+          : bindRes.privilege === 'already_admin'
+            ? '（已是管理员）'
+            : ''
+      const queueMsg = signQueueForBot.value ? '，已挂起待 @ArchiveAtHome_Loginbot 自动投递' : ''
+      adminNotice.value = `已通过${modeLabel}为 ${signResult.value.node_id} 签发并绑定 TG ${bindRes.node.owner_tg_id}${privMsg}${queueMsg}`
+      await Promise.all([loadNodeBindings(), loadEcosystemData()])
+    } else {
+      adminNotice.value = `已通过${modeLabel}为 ${signResult.value.node_id} 生成签名`
     }
   } catch (err: any) {
     if (err?.code === 'NODE_PRIVATE_KEY_NOT_CONFIGURED' || err?.status === 503 || err?.status === 404) {
@@ -414,6 +494,43 @@ async function handleSignNode() {
     }
   } finally {
     signingNode.value = false
+  }
+}
+
+async function handleQuickBindNode() {
+  adminError.value = ''
+  adminNotice.value = ''
+  if (!quickBindNodeId.value.trim() || !quickBindOwner.value.trim()) return
+  savingBinding.value = true
+  try {
+    const res = await adminSaveNodeBinding({
+      node_id: quickBindNodeId.value.trim(),
+      owner_tg_id: quickBindOwner.value.trim(),
+      note: quickBindNote.value.trim() || undefined,
+      auto_privilege: true,
+      queue_for_bot: false,
+    })
+    adminNotice.value = `已将已有节点 ${res.node.node_id} 绑定至 TG ${res.node.owner_tg_id}${res.privilege === 'promoted' ? '，并自动提权为特权成员' : ''}`
+    quickBindNodeId.value = ''
+    quickBindOwner.value = ''
+    quickBindNote.value = ''
+    await Promise.all([loadNodeBindings(), loadEcosystemData()])
+  } catch (err: any) {
+    adminError.value = err?.message || '绑定节点失败'
+  } finally {
+    savingBinding.value = false
+  }
+}
+
+async function handleUnbindNode(nodeId: string, revokePrivilege: boolean) {
+  adminError.value = ''
+  adminNotice.value = ''
+  try {
+    const res = await adminDeleteNodeBinding(nodeId, revokePrivilege)
+    adminNotice.value = `已解绑节点 ${nodeId}${res.revoked_privilege ? '，并同步收回特权成员权限' : ''}`
+    await Promise.all([loadNodeBindings(), loadEcosystemData()])
+  } catch (err: any) {
+    adminError.value = err?.message || '解绑失败'
   }
 }
 
@@ -817,20 +934,20 @@ onMounted(async () => {
   initAuthFromStorage()
   if (isSiteAdmin.value) {
     if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
-    await Promise.all([refreshHealth(), loadMailConfig(), loadEcosystemData()])
+    await Promise.all([refreshHealth(), loadNodeBindings(), loadMailConfig(), loadEcosystemData()])
   } else if (canViewMonitor.value) {
     activeTab.value = 'overview'
-    await refreshHealth()
+    await Promise.all([refreshHealth(), loadNodeBindings()])
   }
 })
 
 watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
   if (admin) {
     if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
-    await Promise.all([refreshHealth(), loadMailConfig(), loadEcosystemData()])
+    await Promise.all([refreshHealth(), loadNodeBindings(), loadMailConfig(), loadEcosystemData()])
   } else if (monitor) {
     activeTab.value = 'overview'
-    await refreshHealth()
+    await Promise.all([refreshHealth(), loadNodeBindings()])
   }
 })
 </script>
@@ -1085,6 +1202,15 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                   </span>
                 </div>
                 <div class="node-meta">
+                  <div v-if="nodeBindingMap.get(node.id)?.note">
+                    <span>归属备注</span>
+                    <strong>
+                      {{ nodeBindingMap.get(node.id)?.note }}
+                      <template v-if="isSiteAdmin && nodeBindingMap.get(node.id)?.owner_tg_id">
+                        (TG {{ nodeBindingMap.get(node.id)?.owner_tg_id }})
+                      </template>
+                    </strong>
+                  </div>
                   <div><span>版本</span><strong class="aah-mono">{{ node.version || '—' }}</strong></div>
                   <div><span>GP 余额</span><strong class="aah-mono">{{ formatNumber(node.gp_balance) }}</strong></div>
                   <div><span>GP 意愿</span><strong class="aah-mono">{{ node.gp_cost_willingness }} / 5</strong></div>
@@ -1629,24 +1755,73 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                 />
               </div>
 
+              <div class="controls-grid">
+                <div class="form-field">
+                  <label>节点主 TG ID 或 @用户名（选填，填写后自动绑定并提权）</label>
+                  <input
+                    v-model="signOwnerTgId"
+                    type="text"
+                    class="aah-input aah-mono"
+                    placeholder="例如 123456789 或 @username"
+                  />
+                </div>
+                <div class="form-field">
+                  <label>节点备注（选填，留空默认使用对方 TG 名称）</label>
+                  <input
+                    v-model="signNodeNote"
+                    type="text"
+                    class="aah-input"
+                    placeholder="例如 东京大带宽节点"
+                  />
+                </div>
+              </div>
+
+              <div v-if="signOwnerTgId.trim()" class="checkbox-row">
+                <label class="check-item">
+                  <input v-model="signAutoPrivilege" type="checkbox" />
+                  <span>自动授予该用户官网特权成员身份（实时生效，不降级管理员）</span>
+                </label>
+                <label class="check-item">
+                  <input v-model="signQueueForBot" type="checkbox" />
+                  <span>挂起待 <code>@ArchiveAtHome_Loginbot</code> 自动私发给节点主（对方点 Start 即收）</span>
+                </label>
+              </div>
+
               <div class="form-field">
-                <label>节点 ID（Node ID，不含冒号）</label>
+                <label>节点 ID（Node ID，不含冒号；填了上方 TG ID 时可留空自动生成）</label>
                 <div class="search-row">
                   <input
                     v-model="signNodeIdInput"
                     type="text"
                     class="aah-input aah-mono"
-                    placeholder="例如 node-005 或 jp-tokyo-01"
-                    required
+                    :placeholder="signOwnerTgId.trim() ? '留空自动生成 node-用户名 或 node-TGID' : '例如 node-005 或 jp-tokyo-01'"
+                    :required="!signOwnerTgId.trim()"
                   />
                   <button type="submit" class="aah-btn aah-btn-primary" :disabled="signingNode">
                     <Loader2 v-if="signingNode" :size="15" class="spin" />
                     <FileSignature v-else :size="15" />
-                    <span>生成节点签名</span>
+                    <span>{{ signOwnerTgId.trim() ? '签发 + 绑定提权' : '生成节点签名' }}</span>
                   </button>
                 </div>
               </div>
             </form>
+
+            <div v-if="signClaimLink" class="aah-alert aah-alert-emerald msg-box">
+              <CheckCircle2 :size="17" class="shrink-icon" />
+              <div style="flex: 1;">
+                <div>凭证已挂起待发！把此链接发给节点主，点一下 Start 即可自动领取 <code>config.yaml</code>：</div>
+                <div class="copy-line" style="margin-top: 6px;">
+                  <code class="aah-mono">{{ signClaimLink }}</code>
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-secondary btn-sm"
+                    @click="copyValue('claim-link', signClaimLink)"
+                  >
+                    {{ copiedTag === 'claim-link' ? '已复制链接' : '复制领取链接' }}
+                  </button>
+                </div>
+              </div>
+            </div>
 
             <div v-if="signResult" class="sign-result">
               <div class="sign-result-head">
@@ -1692,6 +1867,98 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
               <div class="sign-field">
                 <span>config.yaml 片段</span>
                 <pre class="code-box aah-mono">{{ signResult.config_yaml }}</pre>
+              </div>
+            </div>
+          </section>
+
+          <!-- 已绑定节点归属台账 & 已有老节点补绑 -->
+          <section class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Server :size="17" class="text-emerald" />
+                <h2>节点归属绑定台账（与 @ArchiveAtHome_Loginbot 实时共享）</h2>
+              </div>
+              <span class="aah-badge">{{ nodeBindings.length }} 台已绑定</span>
+            </div>
+            <p class="section-desc">
+              支持给已有老节点（例如 <code>node-ddvd233</code>）不换密钥直接补绑 TG ID 并自动授予特权成员；也可在 Bot 内对任意用户回复 <code>/issue</code> 一键签发并同步私发。
+            </p>
+
+            <form class="eco-form" @submit.prevent="handleQuickBindNode">
+              <div class="controls-grid">
+                <div class="form-field">
+                  <label>已有节点 ID</label>
+                  <input v-model="quickBindNodeId" type="text" class="aah-input aah-mono" placeholder="例如 node-ddvd233" required />
+                </div>
+                <div class="form-field">
+                  <label>节点主 TG ID 或 @用户名</label>
+                  <input v-model="quickBindOwner" type="text" class="aah-input aah-mono" placeholder="数字 TG ID 或 @username" required />
+                </div>
+                <div class="form-field">
+                  <label>备注（选填，默认 TG 名称）</label>
+                  <input v-model="quickBindNote" type="text" class="aah-input" placeholder="例如 大节点贡献者" />
+                </div>
+              </div>
+              <div>
+                <button type="submit" class="aah-btn aah-btn-secondary" :disabled="savingBinding">
+                  <Loader2 v-if="savingBinding" :size="14" class="spin" />
+                  <Save v-else :size="14" />
+                  <span>补绑已有节点并提权</span>
+                </button>
+              </div>
+            </form>
+
+            <div v-if="loadingBindings" class="empty-nodes">
+              <Loader2 :size="20" class="spin text-indigo" />
+              <p>正在加载节点绑定台账…</p>
+            </div>
+            <div v-else-if="!nodeBindings.length" class="empty-nodes">
+              <Server :size="22" />
+              <p>暂无绑定记录，在上方签发或补绑后即可自动关联节点主并展示在在线节点卡片中</p>
+            </div>
+            <div v-else class="mail-list">
+              <div v-for="b in nodeBindings" :key="b.node_id" class="eco-row-item">
+                <div class="eco-row-main">
+                  <code class="eco-code">{{ b.node_id }}</code>
+                  <span
+                    class="aah-badge"
+                    :class="b.delivery_status === 'pending' ? 'aah-badge-amber' : b.delivery_status === 'sent' ? 'aah-badge-emerald' : 'aah-badge-indigo'"
+                  >
+                    {{ b.delivery_status === 'pending' ? '⏳ 待 Bot 领取' : b.delivery_status === 'sent' ? '✅ 已私发投递' : '🔗 已绑定' }}
+                  </span>
+                  <strong>{{ b.note || b.owner_name || '—' }}</strong>
+                  <span v-if="b.owner_tg_id" class="eco-meta aah-mono">
+                    TG {{ b.owner_tg_id }}<template v-if="b.owner_username"> (@{{ b.owner_username }})</template>
+                  </span>
+                </div>
+                <div class="mail-item-badges">
+                  <button
+                    v-if="b.delivery_status === 'pending'"
+                    type="button"
+                    class="aah-btn aah-btn-secondary btn-sm"
+                    @click="copyValue('claim-' + b.node_id, 'https://t.me/ArchiveAtHome_Loginbot?start=claim_node')"
+                  >
+                    <Check v-if="copiedTag === 'claim-' + b.node_id" :size="13" />
+                    <Copy v-else :size="13" />
+                    <span>{{ copiedTag === 'claim-' + b.node_id ? '已复制' : '领取链接' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-secondary btn-sm"
+                    title="仅解绑节点，保留对方权限"
+                    @click="handleUnbindNode(b.node_id, false)"
+                  >
+                    解绑
+                  </button>
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-danger btn-sm"
+                    title="解绑并收回特权成员身份（若名下无其他节点）"
+                    @click="handleUnbindNode(b.node_id, true)"
+                  >
+                    解绑并收权
+                  </button>
+                </div>
               </div>
             </div>
           </section>
@@ -2942,5 +3209,29 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
   object-fit: contain;
   border-radius: 10px;
   background: rgba(2, 6, 23, 0.9);
+}
+.checkbox-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.check-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--aah-text-secondary);
+  cursor: pointer;
+}
+
+.check-item input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: #6366f1;
 }
 </style>
