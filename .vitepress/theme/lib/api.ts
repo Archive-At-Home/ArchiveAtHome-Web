@@ -2,6 +2,7 @@ import { reactive, computed } from 'vue'
 
 export const DEFAULT_API_BASE = 'https://api.archive-at-home.org'
 export const TELEGRAM_LOGIN_BOT = 'ArchiveAtHome_Loginbot'
+export const DEFAULT_MINIAPP_BOT_ID = 8649940793
 
 // 预留的邮箱认证功能开关（后端开启 EMAIL_AUTH_ENABLED 后即可直接使用）
 export const EMAIL_AUTH_RESERVED = true
@@ -481,6 +482,37 @@ export function getTelegramLoginUrl(redirectPath = '/account.html', popup = fals
     url.searchParams.set('mode', 'popup')
   }
   return url.toString()
+}
+
+export async function loginWithTelegramMiniApp(
+  initData: string,
+  botId: number = DEFAULT_MINIAPP_BOT_ID
+): Promise<UserProfile> {
+  if (!initData) {
+    throw new Error('缺少 Telegram Mini App 认证数据')
+  }
+  state.loading = true
+  try {
+    const res = await requestJson<{ api_key?: string; user?: AahUser }>(
+      `${state.apiBase}/auth/telegram/callback?type=miniapp`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          initData,
+          botId: Number(botId) || DEFAULT_MINIAPP_BOT_ID,
+        }),
+      }
+    )
+    const key = (res?.api_key || res?.user?.api_key || '').trim()
+    if (!key) {
+      throw new Error('Mini App 认证成功，但未返回 API Key')
+    }
+    const profile = await refreshProfile(key)
+    state.loginModalOpen = false
+    return profile
+  } finally {
+    state.loading = false
+  }
 }
 
 export async function loginWithTelegramWidget(
@@ -1377,6 +1409,7 @@ export function useAuthStore() {
     getTelegramLoginUrl,
     getGoogleLoginUrl,
     loginWithTelegramWidget,
+    loginWithTelegramMiniApp,
     openAuthPopup,
     openLoginModal,
     closeLoginModal,

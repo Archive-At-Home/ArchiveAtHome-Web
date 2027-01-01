@@ -10,6 +10,7 @@ export default defineConfig({
   srcExclude: ['README.md'],
   head: [
     ['meta', { name: 'theme-color', content: '#020617' }],
+    ['script', { src: 'https://telegram.org/js/telegram-web-app.js' }],
     ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
     ['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
     [

@@ -392,3 +392,22 @@ body {
   padding-top: 0 !important;
   margin-top: 0 !important;
 }
+
+/* ── Telegram Mini App 轻适配样式（仅在 TG WebApp 内生效，不影响普通浏览器） ── */
+html.aah-tg-miniapp body {
+  padding-bottom: env(safe-area-inset-bottom, 12px);
+}
+
+html.aah-tg-miniapp .aah-footer {
+  margin-top: 24px;
+}
+
+html.aah-tg-miniapp .aah-footer-inner {
+  padding: 16px;
+  justify-content: center;
+}
+
+html.aah-tg-miniapp .aah-footer-links,
+html.aah-tg-miniapp .footer-love {
+  display: none;
+}

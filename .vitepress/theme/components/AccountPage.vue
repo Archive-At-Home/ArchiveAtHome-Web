@@ -33,6 +33,7 @@ import {
   type ParseResult,
   useAuthStore,
 } from '../lib/api'
+import { openExternalDownload } from '../lib/telegram-miniapp'
 
 const {
   state,
@@ -170,6 +171,13 @@ const boostChannelSlug = computed(() => {
 })
 
 const boostChannelUrl = computed(() => `https://t.me/boost/${boostChannelSlug.value}`)
+
+function handleDownloadLink(ev: MouseEvent, url?: string) {
+  if (!url) return
+  if (openExternalDownload(url)) {
+    ev.preventDefault()
+  }
+}
 
 function formatHistoryDownloadUrl(rawUrl?: string) {
   if (!rawUrl) return ''
@@ -971,6 +979,7 @@ onMounted(async () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 class="aah-btn aah-btn-primary"
+                @click="handleDownloadLink($event, effectiveArchiveUrl)"
               >
                 <Download :size="15" />
                 <span>下载{{ downloadResampled ? '重采样归档 (1280x)' : '原档归档' }}</span>
@@ -1005,6 +1014,7 @@ onMounted(async () => {
                     target="_blank"
                     rel="noopener noreferrer"
                     class="history-link"
+                    @click="handleDownloadLink($event, formatHistoryDownloadUrl(h.archive_url))"
                   >
                     下载
                   </a>
