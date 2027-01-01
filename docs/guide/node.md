@@ -55,9 +55,15 @@ remote_control:
 
 ### 3. 启动节点
 
-#### 方式一：Docker Compose（推荐）
+#### 方式一：Docker / 爱快 / NAS（推荐）
 
-创建 `docker-compose.yml`（可按网络环境任选 Docker Hub 或 GHCR 镜像）：
+支持三种配置方式（任选其一）：
+
+1. **单目录挂载（爱快 / 群晖 / 飞牛最推荐）**：只需把宿主机目录映射到容器 **`/data`**。首次启动会自动生成 **`/data/config.yaml`** 模板并静默等待（不会无限报错重启），修改保存后 10 秒内自动启动！
+2. **单文件 / 配置目录挂载**：宿主机文件映射到 **`/config.yaml`**（或目录映射到 **`/config`**）。
+3. **纯环境变量（免配置文件）**：在容器面板直接填写 `AAH_NODE_ID`、`AAH_NODE_SIGNATURE`、`AAH_EHENTAI_COOKIE`（可选 `AAH_MAX_GP_COST`、`AAH_GP_WILLINGNESS`），仍建议映射 `/data` 持久化数据库。
+
+Docker Compose 示例：
 
 ```yaml
 services:
@@ -69,10 +75,9 @@ services:
     container_name: aah-node
     restart: unless-stopped
     volumes:
-      - ./config.yaml:/config.yaml:ro
-      - ./data:/data
+      - ./data:/data # 首次启动自动生成 /data/config.yaml，并与 db.db 同目录持久化
     ports:
-      - "8090:8090" # 可选：本地监控面板
+      - "8090:8090"  # 可选：本地监控面板
 ```
 
 启动与升级：
