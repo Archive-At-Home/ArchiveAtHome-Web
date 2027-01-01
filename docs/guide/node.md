@@ -36,6 +36,7 @@ node:
 ehentai:
   cookie: "ipb_member_id=...; ipb_pass_hash=...; igneous=..."
   max_gp_cost: -1            # 每日 GP 上限：-1=不限，0=仅使用免费配额（不耗 GP）
+  proxy: ""                  # 可选：仅用于访问 E-Hentai 的代理（支持 http/https/socks5/socks5h），留空直连
 
 task:
   gp_cost_willingness: 3     # GP 消耗意愿（1-5），越高越优先分配 GP 任务
@@ -61,7 +62,7 @@ remote_control:
 
 1. **单目录挂载（爱快 / 群晖 / 飞牛最推荐）**：只需把宿主机目录映射到容器 **`/data`**。首次启动会自动生成 **`/data/config.yaml`** 模板并静默等待（不会无限报错重启），修改保存后 10 秒内自动启动！
 2. **单文件 / 配置目录挂载**：宿主机文件映射到 **`/config.yaml`**（或目录映射到 **`/config`**）。
-3. **纯环境变量（免配置文件）**：在容器面板直接填写 `AAH_NODE_ID`、`AAH_NODE_SIGNATURE`、`AAH_EHENTAI_COOKIE`（可选 `AAH_MAX_GP_COST`、`AAH_GP_WILLINGNESS`），仍建议映射 `/data` 持久化数据库。
+3. **纯环境变量（免配置文件）**：在容器面板直接填写 `AAH_NODE_ID`、`AAH_NODE_SIGNATURE`、`AAH_EHENTAI_COOKIE`（可选 `AAH_EHENTAI_PROXY`、`AAH_MAX_GP_COST`、`AAH_GP_WILLINGNESS`），仍建议映射 `/data` 持久化数据库。
 
 Docker Compose 示例：
 
@@ -106,6 +107,7 @@ archive-at-home-node.exe
 
 - **`ehentai.cookie`**：至少包含 `ipb_member_id` 与 `ipb_pass_hash`；非捐赠账号若无法自动获取 `igneous` 请一并填入。
 - **`ehentai.max_gp_cost`**：设 `-1` 表示不限制，设 `0` 表示**仅免费模式**（只接免费配额任务，不消耗 GP）。
+- **`ehentai.proxy`**：仅用于访问 E-Hentai / ExHentai 与 `gdata` 元数据，不影响与中控的 WebSocket 连接；支持 `http://`、`https://`、`socks5://`、`socks5h://`（可带 `user:pass@`），无需配置容器全局代理。
 - **`task.gp_cost_willingness`**：`1`~`5`，数值越高在 GP 任务调度中优先级越高。
 - **`remote_control`**：开启后可在官网 [账户中心](/account) 实时远程暂停/恢复节点、切换仅免费模式或热更新 Cookie，指令由节点本地校验 HMAC 签名，平台无法代签。
 - **本地面板**：启用 `dashboard` 后访问 `http://localhost:8090` 查看连接状态、任务与 GP 统计，支持手动重连。
