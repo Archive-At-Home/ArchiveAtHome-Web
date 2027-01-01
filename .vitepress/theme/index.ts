@@ -9,6 +9,7 @@ import AccountPage from './components/AccountPage.vue'
 import AdminPage from './components/AdminPage.vue'
 import PartnersPage from './components/PartnersPage.vue'
 import NavAuthButton from './components/NavAuthButton.vue'
+import LoginModal from './components/LoginModal.vue'
 import AnalyticsTracker from './components/AnalyticsTracker.vue'
 import './style.css'
 
@@ -17,7 +18,7 @@ const theme: Theme = {
   Layout() {
     return h(DefaultTheme.Layout, null, {
       'nav-bar-content-after': () => h(NavAuthButton),
-      'layout-bottom': () => h(AnalyticsTracker),
+      'layout-bottom': () => [h(AnalyticsTracker), h(LoginModal)],
     })
   },
   enhanceApp(ctx) {

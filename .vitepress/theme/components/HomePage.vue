@@ -18,7 +18,7 @@ import {
 import SiteFooter from './SiteFooter.vue'
 import { type PublicStatsResponse, useAuthStore } from '../lib/api'
 
-const { isLoggedIn, getPublicStats } = useAuthStore()
+const { isLoggedIn, getPublicStats, openLoginModal } = useAuthStore()
 
 const publicStats = ref<PublicStatsResponse | null>(null)
 
@@ -134,11 +134,16 @@ const paths = [
         </p>
 
         <div class="hero-actions">
-          <a href="/account" class="aah-btn aah-btn-primary hero-btn-lg">
+          <a v-if="isLoggedIn" href="/account" class="aah-btn aah-btn-primary hero-btn-lg">
             <Archive :size="18" />
-            <span>{{ isLoggedIn ? '进入账户中心' : '登录 / 注册账户' }}</span>
+            <span>进入账户中心</span>
             <ArrowRight :size="16" />
           </a>
+          <button v-else type="button" class="aah-btn aah-btn-primary hero-btn-lg" @click="openLoginModal">
+            <Archive :size="18" />
+            <span>登录 / 注册账户</span>
+            <ArrowRight :size="16" />
+          </button>
           <a href="/docs/guide/overview" class="aah-btn aah-btn-secondary hero-btn-lg">
             <BookOpen :size="18" />
             <span>平台文档</span>

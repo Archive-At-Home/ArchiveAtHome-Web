@@ -101,12 +101,12 @@ const savingRole = ref(false)
 const sponsorList = ref<SponsorItem[]>([])
 const redeemCodes = ref<RedeemCodeItem[]>([])
 const grantUserId = ref('')
-const grantLevel = ref(2)
+const grantLevel = ref(1)
 const grantDays = ref(30)
 const grantNote = ref('')
 const grantingSponsor = ref(false)
 const sweepingSponsors = ref(false)
-const genCodeLevel = ref(2)
+const genCodeLevel = ref(1)
 const genCodeDays = ref(30)
 const genCodeMaxUses = ref(1)
 const genCodeNote = ref('')
@@ -1294,15 +1294,19 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                 </div>
 
                 <div class="control-box">
-                  <label>用户等级（-1=Google基础，0=标准，1+=VIP）</label>
+                  <label>用户配额等级</label>
                   <div class="control-row">
-                    <input
-                      v-model.number="editLevel"
-                      type="number"
-                      min="-1"
-                      max="99"
-                      class="aah-input aah-mono"
-                    />
+                    <select v-model.number="editLevel" class="aah-input">
+                      <option :value="-1">Lv.-1 · 基础档（1x 速率 / 86,400 容量）</option>
+                      <option :value="0">Lv.0 · 标准档（1x 速率 / 604,800 容量）</option>
+                      <option :value="1">Lv.1 · VIP 档（5x 速率 / 3,024,000 容量）</option>
+                      <option
+                        v-if="![-1, 0, 1].includes(editLevel)"
+                        :value="editLevel"
+                      >
+                        Lv.{{ editLevel }} · VIP 档（历史等级，效果同 Lv.1）
+                      </option>
+                    </select>
                     <button
                       type="button"
                       class="aah-btn aah-btn-secondary"
@@ -1478,8 +1482,10 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                     <input v-model="grantUserId" type="text" class="aah-input aah-mono" placeholder="输入用户 ID 或 TG ID" required />
                   </div>
                   <div class="form-field">
-                    <label>目标等级（≥1）</label>
-                    <input v-model.number="grantLevel" type="number" min="1" max="99" class="aah-input aah-mono" required />
+                    <label>目标配额等级</label>
+                    <select v-model.number="grantLevel" class="aah-input" required>
+                      <option :value="1">Lv.1 · VIP 档（5x 速率 / 3,024,000 容量）</option>
+                    </select>
                   </div>
                   <div class="form-field">
                     <label>有效天数（0 = 永久）</label>
@@ -1541,8 +1547,10 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
               <form class="eco-form" @submit.prevent="handleGenCode">
                 <div class="controls-grid">
                   <div class="form-field">
-                    <label>等级</label>
-                    <input v-model.number="genCodeLevel" type="number" min="1" max="99" class="aah-input aah-mono" required />
+                    <label>兑换配额等级</label>
+                    <select v-model.number="genCodeLevel" class="aah-input" required>
+                      <option :value="1">Lv.1 · VIP 档（5x 速率 / 3,024,000 容量）</option>
+                    </select>
                   </div>
                   <div class="form-field">
                     <label>天数（0 = 永久）</label>

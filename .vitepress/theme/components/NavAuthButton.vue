@@ -3,7 +3,7 @@ import { onMounted } from 'vue'
 import { BarChart3, LogIn, Shield, User } from 'lucide-vue-next'
 import { useAuthStore } from '../lib/api'
 
-const { state, isLoggedIn, isSiteAdmin, canViewMonitor, initAuthFromStorage } = useAuthStore()
+const { state, isLoggedIn, isSiteAdmin, canViewMonitor, initAuthFromStorage, openLoginModal } = useAuthStore()
 
 onMounted(() => {
   initAuthFromStorage()
@@ -29,10 +29,16 @@ onMounted(() => {
       <span class="nav-name">{{ state.user?.nickname || state.user?.id }}</span>
       <span v-if="state.balance !== null" class="nav-gp">{{ Number(state.balance).toLocaleString('en-US') }} GP</span>
     </a>
-    <a v-else href="/account" class="nav-auth-pill" title="登录 Archive-At-Home">
+    <button
+      v-else
+      type="button"
+      class="nav-auth-pill nav-auth-btn"
+      title="登录 Archive-At-Home"
+      @click="openLoginModal"
+    >
       <LogIn :size="14" />
       <span>登录</span>
-    </a>
+    </button>
   </div>
 </template>
 
@@ -79,6 +85,7 @@ onMounted(() => {
   text-decoration: none;
   transition: all 0.18s ease;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .nav-auth-pill:hover {

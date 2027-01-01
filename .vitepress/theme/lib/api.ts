@@ -1,6 +1,7 @@
 import { reactive, computed } from 'vue'
 
 export const DEFAULT_API_BASE = 'https://api.archive-at-home.org'
+export const TELEGRAM_LOGIN_BOT = 'ArchiveAtHome_Loginbot'
 
 // 预留的邮箱认证功能开关（后端开启 EMAIL_AUTH_ENABLED 后即可直接使用）
 export const EMAIL_AUTH_RESERVED = true
@@ -98,6 +99,7 @@ interface AuthState {
   serverWebmailUrl: string
   adminToken: string
   adminVerified: boolean
+  loginModalOpen: boolean
 }
 
 const state = reactive<AuthState>({
@@ -122,7 +124,16 @@ const state = reactive<AuthState>({
   serverWebmailUrl: '',
   adminToken: '',
   adminVerified: false,
+  loginModalOpen: false,
 })
+
+export function openLoginModal() {
+  state.loginModalOpen = true
+}
+
+export function closeLoginModal() {
+  state.loginModalOpen = false
+}
 
 function isBrowser() {
   return typeof window !== 'undefined'
@@ -457,13 +468,135 @@ export async function registerWithEmail(
   }
 }
 
-export function getTelegramLoginUrl(redirectPath = '/account.html'): string {
+export function getTelegramLoginUrl(redirectPath = '/account.html', popup = false): string {
   if (!isBrowser()) return `${state.apiBase}/auth/telegram/login`
-  const redirectUrl = new URL(redirectPath, window.location.origin).toString()
+  const redirectUrl = new URL(redirectPath, window.location.origin)
+  if (popup) {
+    redirectUrl.searchParams.set('popup', '1')
+  }
   const url = new URL('/auth/telegram/login', state.apiBase)
-  url.searchParams.set('redirect_url', redirectUrl)
+  url.searchParams.set('redirect_url', redirectUrl.toString())
   url.searchParams.set('param_name', 'api_key')
+  if (popup) {
+    url.searchParams.set('mode', 'popup')
+  }
   return url.toString()
+}
+
+export async function loginWithTelegramWidget(
+  telegramUser: Record<string, unknown>
+): Promise<UserProfile> {
+  state.loading = true
+  try {
+    const res = await requestJson<{ api_key?: string; user?: AahUser }>(
+      `${state.apiBase}/auth/telegram/callback`,
+      {
+        method: 'POST',
+        body: JSON.stringify(telegramUser),
+      }
+    )
+    const key = (res?.api_key || res?.user?.api_key || '').trim()
+    if (!key) {
+      throw new Error('Telegram 登录成功，但未返回 API Key')
+    }
+    const profile = await refreshProfile(key)
+    state.loginModalOpen = false
+    return profile
+  } finally {
+    state.loading = false
+  }
+}
+
+export function openAuthPopup(
+  authUrl: string,
+  callbacks?: {
+    onSuccess?: (info: { apiKey?: string; bound?: string | null }) => void
+    onError?: (msg: string) => void
+    onClose?: () => void
+  }
+): boolean {
+  if (!isBrowser()) return false
+  const width = 460
+  const height = 580
+  const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2))
+  const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2))
+  const popup = window.open(
+    authUrl,
+    'aah_auth_popup',
+    `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+  )
+  if (!popup) {
+    // 浏览器拦截弹窗时自动回退到当前页跳转
+    window.location.href = authUrl
+    return false
+  }
+
+  const allowedOrigins = new Set<string>([window.location.origin])
+  try {
+    allowedOrigins.add(new URL(state.apiBase).origin)
+  } catch {
+    // ignore
+  }
+
+  let finished = false
+  const cleanup = () => {
+    window.removeEventListener('message', onMessage)
+    window.removeEventListener('storage', onStorage)
+    window.clearInterval(pollTimer)
+  }
+
+  const completeWithKey = async (key: string, bound?: string | null) => {
+    if (finished) return
+    finished = true
+    cleanup()
+    try {
+      await refreshProfile(key)
+      state.loginModalOpen = false
+      callbacks?.onSuccess?.({ apiKey: key, bound })
+    } catch (err: any) {
+      callbacks?.onError?.(err?.message || '同步登录状态失败')
+    }
+  }
+
+  const onMessage = (ev: MessageEvent) => {
+    if (!allowedOrigins.has(ev.origin)) return
+    const payload = ev.data
+    if (!payload || payload.type !== 'aah-auth-complete') return
+    if (payload.error) {
+      finished = true
+      cleanup()
+      callbacks?.onError?.(String(payload.error))
+      return
+    }
+    const key = typeof payload.api_key === 'string' ? payload.api_key.trim() : ''
+    if (key && key.startsWith('sk-')) {
+      completeWithKey(key, payload.bound || null)
+    } else if (payload.bound && state.apiKey) {
+      completeWithKey(state.apiKey, String(payload.bound))
+    }
+  }
+
+  const onStorage = (ev: StorageEvent) => {
+    if (ev.key !== STORAGE_KEYS.apiKey || !ev.newValue) return
+    const key = ev.newValue.trim()
+    if (key.startsWith('sk-')) {
+      completeWithKey(key, null)
+    }
+  }
+
+  window.addEventListener('message', onMessage)
+  window.addEventListener('storage', onStorage)
+
+  const pollTimer = window.setInterval(() => {
+    if (popup.closed) {
+      cleanup()
+      if (!finished) {
+        callbacks?.onClose?.()
+      }
+    }
+  }, 400)
+
+  return true
 }
 
 export async function consumeOAuthCallback(): Promise<{
@@ -476,6 +609,7 @@ export async function consumeOAuthCallback(): Promise<{
   const key = url.searchParams.get('api_key') || url.searchParams.get('start')
   const bound = url.searchParams.get('bound')
   const authError = url.searchParams.get('auth_error')
+  const isPopup = url.searchParams.get('popup') === '1'
 
   if (!key && !bound && !authError) return {}
 
@@ -483,22 +617,45 @@ export async function consumeOAuthCallback(): Promise<{
   url.searchParams.delete('start')
   url.searchParams.delete('bound')
   url.searchParams.delete('auth_error')
+  url.searchParams.delete('popup')
   window.history.replaceState({}, '', url.pathname + url.search + url.hash)
 
+  const notifyOpenerAndClose = (payload: Record<string, unknown>) => {
+    if (!isPopup) return
+    try {
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage({ type: 'aah-auth-complete', ...payload }, window.location.origin)
+      }
+    } catch {
+      // ignore cross-origin opener errors (storage event still covers it)
+    }
+    window.setTimeout(() => {
+      try {
+        window.close()
+      } catch {
+        // ignore
+      }
+    }, 150)
+  }
+
   if (authError) {
+    notifyOpenerAndClose({ error: authError })
     return { error: authError }
   }
 
   if (key && key.startsWith('sk-')) {
     await refreshProfile(key)
+    notifyOpenerAndClose({ api_key: key })
     return { loggedIn: true }
   }
 
   if (bound && state.apiKey) {
     await refreshProfile()
+    notifyOpenerAndClose({ bound, api_key: state.apiKey })
     return { bound }
   }
 
+  notifyOpenerAndClose({ bound })
   return { bound }
 }
 
@@ -1219,6 +1376,10 @@ export function useAuthStore() {
     registerWithEmail,
     getTelegramLoginUrl,
     getGoogleLoginUrl,
+    loginWithTelegramWidget,
+    openAuthPopup,
+    openLoginModal,
+    closeLoginModal,
     startBindTelegram,
     startBindGoogle,
     consumeOAuthCallback,

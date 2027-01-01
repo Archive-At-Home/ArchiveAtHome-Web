@@ -25,6 +25,7 @@ import {
 } from 'lucide-vue-next'
 import MyNodesPanel from './MyNodesPanel.vue'
 import SiteFooter from './SiteFooter.vue'
+import TelegramLoginWidget from './TelegramLoginWidget.vue'
 import {
   DEFAULT_API_BASE,
   buildArchiveVariantUrl,
@@ -44,8 +45,8 @@ const {
   refreshBalance,
   refreshBoostStatus,
   resetUserApiKey,
-  getTelegramLoginUrl,
   getGoogleLoginUrl,
+  openAuthPopup,
   startBindTelegram,
   startBindGoogle,
   consumeOAuthCallback,
@@ -201,14 +202,20 @@ function formatDate(iso?: string | null) {
   return d.toLocaleString('zh-CN')
 }
 
-function handleTelegramLogin() {
-  authError.value = ''
-  window.location.href = getTelegramLoginUrl('/account.html')
-}
-
 function handleGoogleLogin() {
   authError.value = ''
-  window.location.href = getGoogleLoginUrl('/account.html')
+  const baseUrl = new URL(getGoogleLoginUrl('/account.html'))
+  const redirectParam = baseUrl.searchParams.get('redirect_url')
+  if (redirectParam) {
+    const rUrl = new URL(redirectParam)
+    rUrl.searchParams.set('popup', '1')
+    baseUrl.searchParams.set('redirect_url', rUrl.toString())
+  }
+  openAuthPopup(baseUrl.toString(), {
+    onError: (msg) => {
+      authError.value = msg
+    },
+  })
 }
 
 async function handleApiKeyLogin() {
@@ -436,20 +443,12 @@ onMounted(async () => {
             <span>{{ authSuccess }}</span>
           </div>
 
-          <!-- Tab 1: Telegram + Google OAuth -->
+          <!-- Tab 1: Telegram 内嵌登录 + Google 弹窗登录 -->
           <div v-if="authTab === 'oauth'" class="tab-panel">
             <div class="oauth-buttons">
-              <button
-                type="button"
-                class="aah-btn aah-btn-telegram oauth-btn"
-                @click="handleTelegramLogin"
-              >
-                <Send :size="18" />
-                <span class="oauth-btn-text">
-                  <strong>使用 Telegram 登录（推荐）</strong>
-                  <small>直接享有 7 天全额配额 · 支持助推频道解锁 5x VIP</small>
-                </span>
-              </button>
+              <TelegramLoginWidget
+                @error="(msg) => { authError = msg }"
+              />
 
               <button
                 type="button"
