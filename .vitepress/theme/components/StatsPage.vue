@@ -229,6 +229,36 @@ function fmtNum(v?: number | null) {
   return Number(v).toLocaleString('en-US')
 }
 
+/**
+ * 尽量保留高精度、占满卡片空间的智能缩放（而非按最大单位激进缩写）：
+ * - < 1e7：完整千分位（如 2,347,040）
+ * - 1e7 ~ 1e9：用 K（如 12,345.6 K / 850,000 K）
+ * - 1e9 ~ 1e12：用 M（如 18,485.5 M）
+ * - 1e12 ~ 1e15：用 G（如 12,345.6 G）
+ * - >= 1e15：用 T
+ */
+function fmtCompactNum(v?: number | null) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—'
+  const n = Number(v)
+  const abs = Math.abs(n)
+  if (abs < 1e7) return n.toLocaleString('en-US')
+
+  const tiers = [
+    { limit: 1e9, div: 1e3, unit: 'K' },
+    { limit: 1e12, div: 1e6, unit: 'M' },
+    { limit: 1e15, div: 1e9, unit: 'G' },
+    { limit: Infinity, div: 1e12, unit: 'T' },
+  ]
+  const tier = tiers.find((t) => abs < t.limit) || tiers[tiers.length - 1]
+  const scaled = n / tier.div
+  const scaledAbs = Math.abs(scaled)
+  const digits = scaledAbs >= 100000 ? 0 : scaledAbs >= 10000 ? 1 : 2
+  return `${scaled.toLocaleString('en-US', {
+    minimumFractionDigits: digits > 0 ? 1 : 0,
+    maximumFractionDigits: digits,
+  })} ${tier.unit}`
+}
+
 function fmtRate(ok: number, total: number) {
   if (!total) return '—'
   return `${((ok / total) * 100).toFixed(1)}%`
@@ -384,12 +414,15 @@ onBeforeUnmount(() => {
             <span class="kpi-label">24 小时解析量</span>
             <Flame :size="16" class="text-indigo" />
           </div>
-          <div class="kpi-value aah-mono">
-            {{ publicStats?.parse ? fmtNum(publicStats.parse.tasks_24h) : '—' }}
+          <div
+            class="kpi-value aah-mono"
+            :title="publicStats?.parse ? `精确值：${fmtNum(publicStats.parse.tasks_24h)}` : ''"
+          >
+            {{ publicStats?.parse ? fmtCompactNum(publicStats.parse.tasks_24h) : '—' }}
           </div>
           <div class="kpi-sub aah-mono">
             <template v-if="publicStats?.parse">
-              7 天 {{ fmtNum(publicStats.parse.tasks_7d) }} · 累计 {{ fmtNum(publicStats.parse.tasks_total) }}
+              7 天 {{ fmtCompactNum(publicStats.parse.tasks_7d) }} · 累计 {{ fmtCompactNum(publicStats.parse.tasks_total) }}
             </template>
             <template v-else>待新版 Go 后端上线后自动接入</template>
           </div>
@@ -403,7 +436,7 @@ onBeforeUnmount(() => {
           <div class="kpi-value aah-mono">{{ parse24hSuccessRate }}</div>
           <div class="kpi-sub aah-mono">
             <template v-if="publicStats?.parse">
-              免费配额命中 {{ fmtNum(publicStats.parse.free_tasks_24h) }} 次
+              免费配额命中 {{ fmtCompactNum(publicStats.parse.free_tasks_24h) }} 次
             </template>
             <template v-else>每 30 秒自动聚合刷新</template>
           </div>
@@ -427,12 +460,15 @@ onBeforeUnmount(() => {
             <span class="kpi-label">节点池可用 GP 总计</span>
             <Coins :size="16" class="text-amber" />
           </div>
-          <div class="kpi-value aah-mono">
-            {{ publicStats ? fmtNum(publicStats.pool.total_gp_balance) : '—' }}
+          <div
+            class="kpi-value aah-mono"
+            :title="publicStats ? `精确值：${fmtNum(publicStats.pool.total_gp_balance)} GP` : ''"
+          >
+            {{ publicStats ? fmtCompactNum(publicStats.pool.total_gp_balance) : '—' }}
           </div>
           <div class="kpi-sub aah-mono">
             <template v-if="publicStats?.parse">
-              24h 全站消耗 {{ fmtNum(publicStats.parse.gp_spent_24h) }} GP
+              24h 全站消耗 {{ fmtCompactNum(publicStats.parse.gp_spent_24h) }} GP
             </template>
             <template v-else>实时节点池余额汇总</template>
           </div>
@@ -1015,11 +1051,12 @@ onBeforeUnmount(() => {
 }
 
 .kpi-value {
-  font-size: 28px;
+  font-size: clamp(22px, 2.2vw, 28px);
   font-weight: 800;
   color: #f8fafc;
   letter-spacing: -0.02em;
   line-height: 1.15;
+  white-space: nowrap;
 }
 
 .kpi-sub {

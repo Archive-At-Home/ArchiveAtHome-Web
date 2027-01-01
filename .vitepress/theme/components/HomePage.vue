@@ -33,6 +33,27 @@ function fmtNum(v?: number | null) {
   return Number(v).toLocaleString('en-US')
 }
 
+function fmtCompactNum(v?: number | null) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—'
+  const n = Number(v)
+  const abs = Math.abs(n)
+  if (abs < 1e7) return n.toLocaleString('en-US')
+  const tiers = [
+    { limit: 1e9, div: 1e3, unit: 'K' },
+    { limit: 1e12, div: 1e6, unit: 'M' },
+    { limit: 1e15, div: 1e9, unit: 'G' },
+    { limit: Infinity, div: 1e12, unit: 'T' },
+  ]
+  const tier = tiers.find((t) => abs < t.limit) || tiers[tiers.length - 1]
+  const scaled = n / tier.div
+  const scaledAbs = Math.abs(scaled)
+  const digits = scaledAbs >= 100000 ? 0 : scaledAbs >= 10000 ? 1 : 2
+  return `${scaled.toLocaleString('en-US', {
+    minimumFractionDigits: digits > 0 ? 1 : 0,
+    maximumFractionDigits: digits,
+  })} ${tier.unit}`
+}
+
 onMounted(async () => {
   try {
     publicStats.value = await getPublicStats()
@@ -153,8 +174,11 @@ const paths = [
           <div class="live-metrics">
             <div class="live-metric">
               <span class="live-label">24 小时解析量</span>
-              <strong class="live-val text-indigo aah-mono">
-                {{ publicStats?.parse ? fmtNum(publicStats.parse.tasks_24h) : '待接入' }}
+              <strong
+                class="live-val text-indigo aah-mono"
+                :title="publicStats?.parse ? `精确值：${fmtNum(publicStats.parse.tasks_24h)}` : ''"
+              >
+                {{ publicStats?.parse ? fmtCompactNum(publicStats.parse.tasks_24h) : '待接入' }}
               </strong>
             </div>
             <div class="live-metric">
@@ -171,8 +195,11 @@ const paths = [
             </div>
             <div class="live-metric">
               <span class="live-label">节点池可用 GP</span>
-              <strong class="live-val text-amber aah-mono">
-                {{ publicStats ? fmtNum(publicStats.pool.total_gp_balance) : '—' }}
+              <strong
+                class="live-val text-amber aah-mono"
+                :title="publicStats ? `精确值：${fmtNum(publicStats.pool.total_gp_balance)} GP` : ''"
+              >
+                {{ publicStats ? fmtCompactNum(publicStats.pool.total_gp_balance) : '—' }}
               </strong>
             </div>
           </div>
