@@ -2,9 +2,12 @@
 import {
   AlertTriangle,
   BarChart3,
+  Code2,
   Cookie,
+  Download,
   ExternalLink,
   Link2,
+  Puzzle,
   ShoppingCart,
   Smartphone,
   Store,
@@ -49,6 +52,11 @@ const shopChannels: ToolItem[] = [
     href: 'https://t.me/tomomoax_bot',
   },
 ]
+
+const USERSCRIPT_INSTALL_URL =
+  'https://raw.githubusercontent.com/Archive-At-Home/archive-at-home.user.js/main/archive-at-home.user.js'
+const USERSCRIPT_REPO_URL =
+  'https://github.com/Archive-At-Home/archive-at-home.user.js'
 
 const utilityTools: ToolItem[] = [
   {
@@ -184,6 +192,52 @@ function track(tool: string) {
           </span>
           <h2>实用工具</h2>
         </div>
+
+        <!-- 官方浏览器油猴脚本（一键安装） -->
+        <article class="aah-card aah-card-interactive tool-card userscript-banner">
+          <div>
+            <div class="card-top">
+              <div class="card-icon icon-amber">
+                <Puzzle :size="22" />
+              </div>
+              <div class="badge-group">
+                <span class="aah-badge aah-badge-amber">官方油猴脚本</span>
+                <span class="aah-badge">E-Hentai / ExHentai</span>
+              </div>
+            </div>
+            <h3>A@H 下载助手（archive-at-home.user.js）</h3>
+            <p>
+              在 E-Hentai / ExHentai 画廊详情页直接悬浮解析并下载高速归档。支持官网账户一键同步、Telegram / Google / API Key 登录，以及原档与重采样 1280x、日语 / 英文标题无损切换。
+            </p>
+            <div class="userscript-hint">
+              点击下方按钮将自动呼出
+              <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey（篡改猴）</a>
+              / Violentmonkey / ScriptCat 一键安装页。
+            </div>
+          </div>
+          <div class="userscript-actions">
+            <a
+              :href="USERSCRIPT_INSTALL_URL"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="aah-btn aah-btn-primary"
+              @click="track('userscript-install')"
+            >
+              <Download :size="15" />
+              <span>一键安装到油猴</span>
+            </a>
+            <a
+              :href="USERSCRIPT_REPO_URL"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="aah-btn aah-btn-secondary"
+            >
+              <Code2 :size="15" />
+              <span>查看 GitHub 源码</span>
+              <ExternalLink :size="13" />
+            </a>
+          </div>
+        </article>
 
         <div class="cards-grid">
           <article
@@ -339,6 +393,44 @@ function track(tool: string) {
   background: rgba(99, 102, 241, 0.14);
   color: #818cf8;
   border: 1px solid rgba(99, 102, 241, 0.28);
+}
+
+.icon-amber {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.userscript-banner {
+  margin-bottom: 18px;
+  border-color: rgba(245, 158, 11, 0.28);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.09), transparent 55%),
+    var(--aah-surface);
+}
+
+.badge-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.userscript-hint {
+  font-size: 12.5px;
+  color: #94a3b8;
+  margin: -10px 0 18px;
+  line-height: 1.5;
+}
+
+.userscript-hint a {
+  color: #fbbf24;
+  text-decoration: underline;
+}
+
+.userscript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .tool-card h3 {

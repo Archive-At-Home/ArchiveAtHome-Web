@@ -1,5 +1,6 @@
 export const TOOL_IDS = [
   'hv-pocket',
+  'userscript-install',
   'cookie-main',
   'cookie-backup',
   'xmomo-shop',

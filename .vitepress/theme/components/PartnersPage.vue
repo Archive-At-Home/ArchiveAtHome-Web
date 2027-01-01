@@ -5,10 +5,12 @@ import {
   Bot,
   BookOpen,
   Code2,
+  Download,
   ExternalLink,
   Handshake,
   KeyRound,
   Mail,
+  Puzzle,
   Send,
   ShieldCheck,
   Smartphone,
@@ -16,6 +18,12 @@ import {
   Zap,
 } from 'lucide-vue-next'
 import SiteFooter from './SiteFooter.vue'
+import { trackToolClick } from '../lib/tracker'
+
+const USERSCRIPT_INSTALL_URL =
+  'https://raw.githubusercontent.com/Archive-At-Home/archive-at-home.user.js/main/archive-at-home.user.js'
+const USERSCRIPT_REPO_URL =
+  'https://github.com/Archive-At-Home/archive-at-home.user.js'
 
 interface ClientPartner {
   name: string
@@ -202,6 +210,80 @@ onMounted(async () => {
             </div>
           </article>
         </div>
+      </section>
+
+      <!-- Section 1.5: Official Browser Userscript -->
+      <section class="eco-section">
+        <div class="section-head">
+          <div class="section-title">
+            <Puzzle :size="18" class="text-amber" />
+            <h2>官方浏览器脚本（油猴 / Tampermonkey）</h2>
+          </div>
+          <span class="aah-badge aah-badge-amber">网页直连 · 一键安装</span>
+        </div>
+
+        <article class="aah-card aah-card-interactive partner-card userscript-card">
+          <div class="card-top">
+            <div>
+              <div class="name-row">
+                <h3>A@H 下载助手</h3>
+                <span class="aah-badge aah-badge-amber">
+                  <ShieldCheck :size="12" />
+                  <span>官方维护</span>
+                </span>
+              </div>
+              <div class="repo-sub aah-mono">Archive-At-Home/archive-at-home.user.js</div>
+            </div>
+            <a
+              :href="USERSCRIPT_REPO_URL"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="icon-ext"
+              title="打开 A@H 下载助手 GitHub 仓库"
+            >
+              <ArrowUpRight :size="18" />
+            </a>
+          </div>
+
+          <p class="card-tagline">在 E-Hentai / ExHentai 画廊页面直接一键解析并下载高速归档</p>
+          <p class="card-desc">
+            安装后在画廊详情页右上角自动呈现悬浮助手，支持官网账户同步、Telegram / Google / API Key 登录，并可免耗 GP 随时切换原档 / 重采样 1280x 与日语 / 英文压缩包标题。
+          </p>
+
+          <div class="tag-row">
+            <span class="plat-pill">Chrome / Edge / Firefox / Safari</span>
+            <span class="plat-pill">Tampermonkey</span>
+            <span class="plat-pill">Violentmonkey</span>
+            <span class="plat-pill">ScriptCat</span>
+          </div>
+
+          <div class="card-actions">
+            <a
+              :href="USERSCRIPT_INSTALL_URL"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="aah-btn aah-btn-primary btn-sm"
+              @click="trackToolClick('userscript-install')"
+            >
+              <Download :size="14" />
+              <span>一键安装到油猴</span>
+            </a>
+            <a
+              :href="USERSCRIPT_REPO_URL"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="aah-btn aah-btn-secondary btn-sm"
+            >
+              <Code2 :size="13" />
+              <span>GitHub 源码</span>
+              <ExternalLink :size="12" />
+            </a>
+            <a href="/account" class="aah-btn aah-btn-secondary btn-sm">
+              <KeyRound :size="13" />
+              <span>官网账户同步</span>
+            </a>
+          </div>
+        </article>
       </section>
 
       <!-- Section 2: Official & Verified Partner Bots -->
@@ -417,6 +499,13 @@ onMounted(async () => {
 
 .accent-indigo {
   border-color: rgba(99, 102, 241, 0.3);
+}
+
+.userscript-card {
+  border-color: rgba(245, 158, 11, 0.32);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.08), transparent 55%),
+    var(--aah-surface);
 }
 
 .accent-emerald {

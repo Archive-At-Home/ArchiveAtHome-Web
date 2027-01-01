@@ -79,6 +79,7 @@ interface VisitorStatsResponse {
 
 const TOOL_NAMES: Record<string, string> = {
   'hv-pocket': 'HV Pocket 官网',
+  'userscript-install': 'A@H 油猴脚本 (一键安装)',
   'cookie-main': '里站 Cookie 主入口 (ex.xmomo.net)',
   'cookie-backup': '里站 Cookie 备用入口',
   'xmomo-shop': 'xMomo 商店 (@tomomoax_bot)',
