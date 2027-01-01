@@ -47,7 +47,7 @@ components:
         level:
           type: integer
           example: 0
-          description: '-1=Google 基础档，0=标准档，1+=VIP 档'
+          description: '-1=Google 基础档，0=标准档，1~4=VIP 2x~5x 档'
         last_used_at:
           type: string
           format: date-time
@@ -210,7 +210,7 @@ paths:
   /api/v1/me/refresh-boost:
     post:
       summary: 立即刷新 Telegram 频道助推状态并返回最新账户信息
-      description: 绕过 Redis 缓存，向 Telegram Bot API 实时核验当前用户是否正在助推官方频道；若正在助推将立即激活 VIP 5x 配额。
+      description: 绕过服务端缓存，向 Telegram Bot API 实时核验当前用户的频道助推次数，并按 1~4 次助推线性激活 2x~5x VIP 配额。
       security:
         - BearerAuth: []
       responses:

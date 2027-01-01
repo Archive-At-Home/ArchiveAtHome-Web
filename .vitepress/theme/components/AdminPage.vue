@@ -254,7 +254,7 @@ function applyNotifyTemplate(kind: 'upgrade' | 'check' | 'maintenance') {
     notifyTitle.value = `🚀 节点新版本 ${LATEST_NODE_VERSION} 升级提醒`
     notifyMessage.value =
       `Archive-At-Home 节点程序已发布 ${LATEST_NODE_VERSION}，新增节点主网页远程调参、GDATA 故障转移以及多架构官方 Docker 镜像支持。\n\n` +
-      `• Docker 用户：拉取 ghcr.io/archive-at-home/archive-at-home/node:latest 并重启容器即可升级；\n` +
+      `• Docker 用户：拉取 1235789gzy1/archive-at-home-node:latest（Docker Hub）或 ghcr.io/archive-at-home/archive-at-home/node:latest（GHCR）并重启容器即可升级；\n` +
       `• 二进制用户：点击下方按钮前往 GitHub Release 下载对应平台最新版本替换即可。\n\n` +
       `感谢您长期贡献节点算力与带宽！`
     notifyIncludeRelease.value = true

@@ -4,92 +4,65 @@ title: 平台概览
 
 # Archive-at-Home
 
-Archive-at-Home 是一个 e-hentai 归档链接解析平台。
+Archive-at-Home（A@H）是一个分布式 E-Hentai / ExHentai 归档链接解析平台，由中控调度层与志愿者工作节点共同驱动。
 
-## 平台能做什么
+## 核心能力
 
-- **统一入口**：用户通过 API 提交请求并获取归档链接。
-- **稳定响应**：重复请求会尽量复用已有结果，减少等待与重复消耗。
-- **成本可见**：返回结果包含关键成本信息，便于控制使用开销。
-- **协作扩展**：支持志愿节点接入，提升整体服务能力。
+- **统一入口**：支持官网在线解析、Telegram Bot、浏览器油猴脚本及第三方客户端（JHenTai、NextE 等）统一接入。
+- **7 天私有缓存**：同一用户重复请求自动复用已有结果，避免重复消耗 GP。
+- **无损画质与标题切换**：服务端固定解锁原档，客户端可按需免费切换原档 / 1280x 重采样与日文 / 英文标题。
+- **分布式志愿节点**：支持多节点接入，按免费配额与 GP 意愿智能调度。
 
-## 你可以如何使用
+## 快速上手
 
 ### 普通用户
 
-1. 在 [账户中心](/account) 使用 **Telegram（推荐）** 或 **Google** 一键登录获取 API Key。
-2. 账号配额分为三档：
-   - **Google 基础档 (`Lv.-1`)**：1 天令牌容量上限（`86,400`），绑定 Telegram 后自动升级为标准档。
-   - **Telegram 标准档 (`Lv.0`)**：7 天令牌容量上限（`604,800`），Telegram 登录或已绑定 TG 的账号享有（以 TG 为主身份，登录后可无条件绑定/改绑 Google）。
-   - **频道助推 VIP 档 (`Lv.1+`)**：5 倍恢复速率与 `3,024,000` 容量上限，为官方 Telegram 频道送出助推（Boost）即可自动解锁。
-3. 通过网页在线解析器、Telegram Bot 或 API 发起解析请求并下载归档。
-
-完整接口说明见 [Server 文档](/docs/api/server)。
+1. 前往 [账户中心](/account) 或私聊 [@ArchiveAtHome_Loginbot](https://t.me/ArchiveAtHome_Loginbot) 登录获取 API Key。
+2. 账号配额档位：
+   - **Google 基础档（`Lv.-1`）**：1 天容量上限（`86,400 GP`），绑定 Telegram 后自动升级为标准档。
+   - **Telegram 标准档（`Lv.0`）**：7 天容量上限（`604,800 GP`），支持随时绑定 / 改绑 Google 账号。
+   - **频道助推 VIP（`Lv.1` ~ `Lv.4`）**：为官方频道 [@ArchiveAtHome](https://t.me/ArchiveAtHome) 送出助推（Boost）自动按次数递增解锁 **2x / 3x / 4x / 5x** 倍率（最高 `3,024,000 GP` 上限）。
+3. 通过网页在线解析器、[@ArchiveAtHome_bot](https://t.me/ArchiveAtHome_bot)、油猴脚本或第三方客户端发起解析。
 
 ### 节点贡献者
 
-从 [Releases](https://github.com/Archive-At-Home/archive-at-home/releases) 下载对应平台的二进制，或使用 Docker：
+支持 **Docker（推荐）** 或 [GitHub Releases](https://github.com/Archive-At-Home/archive-at-home/releases) 二进制部署，提供双镜像源（均支持 `linux/amd64` 与 `linux/arm64`）：
 
-```bash
-cd node
-# 先创建 config.yaml 配置文件
-docker-compose up -d
-```
+- **Docker Hub**：`1235789gzy1/archive-at-home-node:latest`
+- **GHCR**：`ghcr.io/archive-at-home/archive-at-home/node:latest`
 
-详细配置和部署方式请参考 [节点部署文档](/docs/guide/node)。
+详细配置与部署步骤见 [节点部署文档](/docs/guide/node)。
 
 ### 开发者接入
 
-示例请求：
-
 ```bash
-# 解析归档链接（使用返回的 api_key）
 curl -X POST https://api.archive-at-home.org/api/v1/parse \
   -H "Authorization: Bearer sk-xxxxxxxxxxxx" \
-  -H "X-Client: bot/tg-official" \
+  -H "X-Client: bot/my-app" \
   -H "Content-Type: application/json" \
   -d '{"gallery_id":"3858751","gallery_key":"d3de60e849"}'
 ```
 
-## 服务流程
+## 原档 / 重采样与标题控制
 
-1. 用户提交解析请求。
-2. 平台分发任务并执行处理。
-3. 平台返回归档结果并记录关键消耗信息。
-
-## 归档链接画质与标题控制（原档 / 重采样）
-
-平台工作节点在解析时**固定解锁原档（Original）**：
-
-- **原档可无损降级为重采样**：同一个已解锁的原档链接，只需修改末尾参数即可直接下载 1280x 重采样版本，**不会额外消耗 GP**。
-- **重采样无法升级回原档**：若一开始只解锁重采样，将无法切换获取原档，因此平台统一解锁原档以保留最大灵活性。
-
-返回的 H@H 归档下载链接格式如下：
+节点解析时固定解锁 **原档（Original）**，返回的 H@H 归档链接格式为：
 
 ```text
 https://<node>.hath.network/archive/<id>/<hash>/<key>/<flag>?start=1
 ```
 
-其中末尾的 `<flag>` 为 2-bit 组合开关（`?start=1` 表示直接触发 `.zip` 下载，去掉则打开确认网页）：
+修改末尾 2-bit `<flag>` 即可无损切换画质与压缩包文件名语言（**不额外消耗 GP**，`?start=1` 表示直接下载）：
 
-| 结尾参数 | 归档画质 | 压缩包文件名标题 |
+| 结尾参数 | 归档画质 | 压缩包标题 |
 | --- | --- | --- |
 | `/0?start=1` | 原档（Original） | 英文 / 默认标题 |
 | `/1?start=1` | 重采样（1280x） | 英文 / 默认标题 |
-| `/2?start=1` | 原档（Original） | 日语标题（若无则回退默认标题） |
-| `/3?start=1` | 重采样（1280x） | 日语标题（若无则回退默认标题） |
+| `/2?start=1` | 原档（Original） | 日语标题（无则回退） |
+| `/3?start=1` | 重采样（1280x） | 日语标题（无则回退） |
 
-> 提示：在 [账户中心](/account) 的在线归档解析器中，你可以保存自己的默认下载偏好，也可以在解析后随时实时切换画质与标题语言。
+## 文档导航
 
-## 文档入口
-
-- [第三方 Bot 开发指南](/docs/guide/bot-dev)：一键授权接入流程、框架代码与认证 Bot 计划。
-- [Server 文档](/docs/api/server)：API 文档与在线调试。
-- [Node 文档](/docs/guide/node)：节点部署、配置与故障排查。
-
-## 鸣谢
-
-本项目的开发得到了以下工具的帮助：
-
-- [Claude](https://claude.ai) - Anthropic 开发的 AI 助手，协助架构设计和代码实现
-- [GitHub Copilot](https://github.com/features/copilot) - AI 代码补全工具，提升开发效率
+- [节点部署文档](/docs/guide/node) — 镜像拉取、配置项说明、远程调参与排查
+- [Server API 文档](/docs/api/server) — 完整 OpenAPI 接口与在线调试
+- [第三方 Bot 开发指南](/docs/guide/bot-dev) — 一键授权回跳流程与代码模板
+- [合作伙伴与生态](/partners) — 已适配客户端、脚本与合作 Bot
