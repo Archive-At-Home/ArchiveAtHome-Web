@@ -11,9 +11,11 @@ export async function onRequestGet(context) {
     return new Response(
       JSON.stringify({
         role: 'admin',
+        roleTier: auth.isRootTgAdmin ? 'root_admin' : 'admin',
         isAdmin: true,
         isRootTgAdmin: Boolean(auth.isRootTgAdmin),
         isPrivileged: false,
+        isNodeOwner: false,
         canViewStats: true,
         canViewNodes: true,
         hasAdminToken: Boolean(String(env?.ADMIN_TOKEN || '').trim()),
@@ -28,12 +30,15 @@ export async function onRequestGet(context) {
     )
   }
 
-  if (auth.ok && auth.role === 'privileged') {
+  if (auth.ok && (auth.role === 'privileged' || auth.role === 'node_owner')) {
     return new Response(
       JSON.stringify({
-        role: 'privileged',
+        role: auth.role,
+        roleTier: auth.role,
         isAdmin: false,
+        isRootTgAdmin: false,
         isPrivileged: true,
+        isNodeOwner: auth.role === 'node_owner',
         canViewStats: true,
         canViewNodes: true,
         hasAdminToken: Boolean(String(env?.ADMIN_TOKEN || '').trim()),

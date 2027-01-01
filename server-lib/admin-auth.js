@@ -201,6 +201,7 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
   const privilegedEnvLower = parseIdSet(env?.PRIVILEGED_TG_IDS, true)
 
   let role = 'user'
+  let isNodeOwner = false
   const isRootTgAdmin = Boolean(tgId && adminTgIds.has(tgId))
   if (isRootTgAdmin || (email && adminEmails.has(email))) {
     role = 'admin'
@@ -216,14 +217,34 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
       (email && privilegedEnvLower.has(email))
     ) {
       role = 'privileged'
+    } else if (tgId) {
+      const db = getSharedDb(env)
+      if (db) {
+        try {
+          await ensureManagementSchema(db)
+          const owned = await db
+            .prepare('SELECT 1 AS ok FROM node_bindings WHERE owner_tg_id = ? LIMIT 1')
+            .bind(tgId)
+            .first()
+          if (owned?.ok) {
+            role = 'node_owner'
+            isNodeOwner = true
+          }
+        } catch {
+          // ignore
+        }
+      }
     }
   }
 
+  const roleTier = isRootTgAdmin ? 'root_admin' : role
   const identity = {
     role,
+    roleTier,
     isAdmin: role === 'admin',
     isRootTgAdmin,
-    isPrivileged: role === 'privileged',
+    isPrivileged: role === 'privileged' || role === 'node_owner',
+    isNodeOwner,
     tgId,
     userId,
     email,
@@ -234,7 +255,7 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
     return { ok: true, status: 200, ...identity }
   }
 
-  if (role === 'privileged') {
+  if (role === 'privileged' || role === 'node_owner') {
     if (allowPrivileged) {
       return { ok: true, status: 200, ...identity }
     }
@@ -242,7 +263,10 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
       ok: false,
       status: 403,
       ...identity,
-      error: '当前账号为特权用户，仅限访问访客统计与在线节点状态，无法执行此管理操作',
+      error:
+        role === 'node_owner'
+          ? '当前账号为节点拥有者，仅限访问节点统计明细与在线节点状态，无法执行管理员操作'
+          : '当前账号为特权用户，仅限访问详细统计与在线节点状态，无法执行此管理操作',
     }
   }
 
@@ -250,7 +274,7 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
     ok: false,
     status: 403,
     ...identity,
-    error: allowPrivileged ? '当前账号不在管理员或特权用户白名单中' : '当前账号不在管理员白名单中',
+    error: allowPrivileged ? '当前账号不在节点拥有者、特权用户或管理员权限组中' : '当前账号不在管理员白名单中',
   }
 }
 

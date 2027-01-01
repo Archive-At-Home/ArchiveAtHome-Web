@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
 import {
+  Activity,
   Archive,
   ArrowRight,
   BookOpen,
@@ -14,9 +16,30 @@ import {
   Wrench,
 } from 'lucide-vue-next'
 import SiteFooter from './SiteFooter.vue'
-import { useAuthStore } from '../lib/api'
+import { type PublicStatsResponse, useAuthStore } from '../lib/api'
 
-const { isLoggedIn } = useAuthStore()
+const { isLoggedIn, getPublicStats } = useAuthStore()
+
+const publicStats = ref<PublicStatsResponse | null>(null)
+
+const successRate24h = computed(() => {
+  const p = publicStats.value?.parse
+  if (!p || !p.tasks_24h) return '—'
+  return `${((p.success_24h / p.tasks_24h) * 100).toFixed(1)}%`
+})
+
+function fmtNum(v?: number | null) {
+  if (v === null || v === undefined) return '—'
+  return Number(v).toLocaleString('en-US')
+}
+
+onMounted(async () => {
+  try {
+    publicStats.value = await getPublicStats()
+  } catch {
+    // ignore
+  }
+})
 
 const features = [
   {
@@ -113,6 +136,47 @@ const paths = [
             <span>Telegram 频道</span>
           </a>
         </div>
+
+        <!-- 全站公开运行数据公示条 -->
+        <a href="/stats" class="aah-card live-strip" title="点击查看实时全站运行状态">
+          <div class="live-strip-head">
+            <span class="live-indicator">
+              <span class="pulse-dot"></span>
+              <span>实时运行公示</span>
+            </span>
+            <span class="live-more">
+              <Activity :size="14" />
+              <span>完整状态面板</span>
+              <ArrowRight :size="13" />
+            </span>
+          </div>
+          <div class="live-metrics">
+            <div class="live-metric">
+              <span class="live-label">24 小时解析量</span>
+              <strong class="live-val text-indigo aah-mono">
+                {{ publicStats?.parse ? fmtNum(publicStats.parse.tasks_24h) : '待接入' }}
+              </strong>
+            </div>
+            <div class="live-metric">
+              <span class="live-label">24h 成功率</span>
+              <strong class="live-val text-emerald aah-mono">
+                {{ publicStats?.parse ? successRate24h : '—' }}
+              </strong>
+            </div>
+            <div class="live-metric">
+              <span class="live-label">在线工作节点</span>
+              <strong class="live-val text-sky aah-mono">
+                {{ publicStats ? fmtNum(publicStats.pool.online_nodes) : '—' }}
+              </strong>
+            </div>
+            <div class="live-metric">
+              <span class="live-label">节点池可用 GP</span>
+              <strong class="live-val text-amber aah-mono">
+                {{ publicStats ? fmtNum(publicStats.pool.total_gp_balance) : '—' }}
+              </strong>
+            </div>
+          </div>
+        </a>
       </div>
     </section>
 
@@ -390,5 +454,80 @@ const paths = [
 
 .path-card:hover .path-cta {
   color: #a5b4fc;
+}
+
+.live-strip {
+  display: block;
+  max-width: 820px;
+  margin: 34px auto 0;
+  padding: 16px 20px;
+  text-align: left;
+  text-decoration: none !important;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.live-strip:hover {
+  border-color: rgba(129, 140, 248, 0.58);
+  transform: translateY(-2px);
+}
+
+.live-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #6ee7b7;
+  font-weight: 600;
+}
+
+.live-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #a5b4fc;
+  font-weight: 600;
+}
+
+.live-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.live-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.live-label {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.live-val {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.text-indigo { color: #a5b4fc; }
+.text-emerald { color: #34d399; }
+.text-sky { color: #38bdf8; }
+.text-amber { color: #fbbf24; }
+
+@media (max-width: 720px) {
+  .live-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

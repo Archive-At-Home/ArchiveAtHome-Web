@@ -68,7 +68,8 @@ interface AuthState {
   serverIsAdmin: boolean | null
   serverIsRootTgAdmin: boolean | null
   serverIsPrivileged: boolean | null
-  serverRole: 'admin' | 'privileged' | 'user' | null
+  serverRole: 'admin' | 'privileged' | 'node_owner' | 'user' | null
+  serverRoleTier: 'root_admin' | 'admin' | 'privileged' | 'node_owner' | 'user' | null
   serverHasAdminToken: boolean | null
   serverHasNodePrivateKey: boolean | null
   serverHasMailSender: boolean | null
@@ -92,6 +93,7 @@ const state = reactive<AuthState>({
   serverIsRootTgAdmin: null,
   serverIsPrivileged: null,
   serverRole: null,
+  serverRoleTier: null,
   serverHasAdminToken: null,
   serverHasNodePrivateKey: null,
   serverHasMailSender: null,
@@ -186,13 +188,22 @@ export async function checkAdminSession(): Promise<void> {
     state.serverIsRootTgAdmin = Boolean(data?.isRootTgAdmin)
     state.serverIsPrivileged = Boolean(data?.isPrivileged)
     state.serverRole =
-      data?.role === 'admin' || data?.role === 'privileged'
+      data?.role === 'admin' || data?.role === 'privileged' || data?.role === 'node_owner'
         ? data.role
         : state.serverIsAdmin
           ? 'admin'
           : state.serverIsPrivileged
             ? 'privileged'
             : 'user'
+    state.serverRoleTier =
+      data?.roleTier === 'root_admin' ||
+      data?.roleTier === 'admin' ||
+      data?.roleTier === 'privileged' ||
+      data?.roleTier === 'node_owner'
+        ? data.roleTier
+        : state.serverIsRootTgAdmin
+          ? 'root_admin'
+          : state.serverRole
     state.serverHasAdminToken = Boolean(data?.hasAdminToken)
     state.serverHasNodePrivateKey = Boolean(data?.hasNodePrivateKey)
     state.serverHasMailSender = Boolean(data?.hasMailSender)
@@ -1004,6 +1015,72 @@ export async function signNodeConfigUpdateInBrowser(
     .join('')
 }
 
+export interface PublicStatsResponse {
+  ok: boolean
+  backend_stats_ready: boolean
+  generated_at: string
+  pool: {
+    online_nodes: number
+    free_quota_nodes: number
+    total_gp_balance: number
+  }
+  parse: {
+    tasks_24h: number
+    success_24h: number
+    free_tasks_24h: number
+    gp_spent_24h: number
+    tasks_7d: number
+    success_7d: number
+    gp_spent_7d: number
+    tasks_total: number
+    success_total: number
+    gp_spent_total: number
+    hourly_24h: Array<{ hour: string; tasks: number; success: number; gp_spent: number }>
+    daily_7d: Array<{ day: string; tasks: number; success: number; gp_spent: number }>
+  } | null
+}
+
+export interface DetailedNodeStatItem {
+  node_id: string
+  online: boolean
+  is_mine: boolean
+  note: string | null
+  owner_tg_id?: string
+  version: string | null
+  gp_balance: number | null
+  have_free_quota: boolean
+  gp_cost_willingness: number | null
+  paused: boolean
+  free_quota_only: boolean
+  reported_at: string | null
+  tasks_24h: number
+  success_24h: number
+  free_tasks_24h: number
+  gp_spent_24h: number
+  tasks_7d: number
+  success_7d: number
+  gp_spent_7d: number
+  tasks_total: number
+  success_total: number
+  gp_spent_total: number
+  last_task_at: string | null
+}
+
+export async function getPublicStats(): Promise<PublicStatsResponse> {
+  return await requestJson<PublicStatsResponse>('/api/public-stats', { method: 'GET' })
+}
+
+export async function getDetailedNodeStats(): Promise<{
+  ok: boolean
+  role_tier: string
+  task_stats_ready: boolean
+  generated_at: string
+  nodes: DetailedNodeStatItem[]
+}> {
+  if (!state.apiKey) throw new Error('请先登录')
+  return await requestJson('/api/stats/nodes', { method: 'GET' }, state.apiKey)
+}
+
 export async function getMyNodes(): Promise<{
   db_enabled: boolean
   control_supported: boolean
@@ -1155,5 +1232,7 @@ export function useAuthStore() {
     getMyNodes,
     updateMyNodeOverride,
     sendMyNodeRemoteConfig,
+    getPublicStats,
+    getDetailedNodeStats,
   }
 }

@@ -12,20 +12,15 @@ onMounted(() => {
 
 <template>
   <div class="nav-auth-wrap">
-    <template v-if="canViewMonitor">
-      <a href="/stats" class="nav-admin-link" title="访客与点击统计">
-        <BarChart3 :size="14" />
-        <span>统计</span>
-      </a>
-      <a
-        href="/admin"
-        class="nav-admin-link nav-admin-shield"
-        :title="isSiteAdmin ? '管理后台' : '在线节点状态（特权只读）'"
-      >
-        <Shield :size="14" />
-        <span>{{ isSiteAdmin ? '管理' : '节点' }}</span>
-      </a>
-    </template>
+    <a
+      v-if="canViewMonitor"
+      href="/admin"
+      class="nav-admin-link nav-admin-shield"
+      :title="isSiteAdmin ? '管理后台' : '在线节点状态（节点主/特权只读）'"
+    >
+      <Shield :size="14" />
+      <span>{{ isSiteAdmin ? '管理' : '节点' }}</span>
+    </a>
 
     <a v-if="isLoggedIn" href="/account" class="nav-auth-pill logged-in" title="前往账户控制台">
       <span class="nav-avatar">
