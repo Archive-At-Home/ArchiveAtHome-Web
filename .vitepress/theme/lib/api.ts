@@ -808,8 +808,18 @@ export async function adminGetHealth(): Promise<AdminHealthResponse> {
   return res
 }
 
-export async function adminGetUser(userId: string): Promise<UserProfile> {
-  return await requestAdmin<UserProfile>(`users/${encodeURIComponent(userId.trim())}`, {
+export async function adminGetUser(userIdOrTgId: string): Promise<UserProfile> {
+  const q = userIdOrTgId.trim()
+  if (/^\d{5,15}$/.test(q)) {
+    try {
+      return await requestAdmin<UserProfile>(`users/by-telegram/${encodeURIComponent(q)}`, {
+        method: 'GET',
+      })
+    } catch {
+      // fall through to direct user id lookup
+    }
+  }
+  return await requestAdmin<UserProfile>(`users/${encodeURIComponent(q)}`, {
     method: 'GET',
   })
 }
@@ -831,6 +841,17 @@ export async function adminSetUserLevel(
   return await requestAdmin(`users/${encodeURIComponent(userId.trim())}/level`, {
     method: 'PUT',
     body: JSON.stringify({ level }),
+  })
+}
+
+export async function adminSetUserBalance(
+  userId: string,
+  mode: 'full' | 'zero' | 'set' = 'full',
+  balance?: number
+): Promise<{ success: boolean; balance: number; capacity: number; message: string }> {
+  return await requestAdmin(`users/${encodeURIComponent(userId.trim())}/balance`, {
+    method: 'POST',
+    body: JSON.stringify({ mode, ...(balance !== undefined ? { balance } : {}) }),
   })
 }
 
@@ -1489,6 +1510,7 @@ export function useAuthStore() {
     adminGetUser,
     adminSetUserStatus,
     adminSetUserLevel,
+    adminSetUserBalance,
     adminSignNode,
     adminGetMailConfig,
     adminSendMail,

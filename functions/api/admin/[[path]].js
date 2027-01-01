@@ -11,6 +11,7 @@ const ALLOWED_PATH_PATTERNS = [
   /^users\/by-telegram\/[^/]+$/,
   /^users\/[^/]+\/status$/,
   /^users\/[^/]+\/level$/,
+  /^users\/[^/]+\/balance$/,
 ]
 
 export async function onRequest(context) {

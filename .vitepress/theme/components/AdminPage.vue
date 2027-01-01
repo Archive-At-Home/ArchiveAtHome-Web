@@ -63,6 +63,7 @@ const {
   adminGetUser,
   adminSetUserStatus,
   adminSetUserLevel,
+  adminSetUserBalance,
   adminSignNode,
   adminGetMailConfig,
   adminSendMail,
@@ -149,6 +150,7 @@ const editStatus = ref<'active' | 'suspended' | 'banned'>('active')
 const editLevel = ref<number>(0)
 const savingStatus = ref(false)
 const savingLevel = ref(false)
+const savingBalance = ref(false)
 
 // Node ED25519 Signing & TG Bindings
 const signNodeIdInput = ref('')
@@ -507,6 +509,34 @@ async function handleUpdateLevel() {
     adminError.value = err?.message || '更新等级失败'
   } finally {
     savingLevel.value = false
+  }
+}
+
+async function handleQuickStatus(nextStatus: 'active' | 'banned') {
+  if (!targetProfile.value) return
+  editStatus.value = nextStatus
+  await handleUpdateStatus()
+}
+
+async function handleResetBalance(mode: 'full' | 'zero') {
+  if (!targetProfile.value) return
+  savingBalance.value = true
+  adminError.value = ''
+  adminNotice.value = ''
+  try {
+    const res = await adminSetUserBalance(targetProfile.value.user.id, mode)
+    targetProfile.value = {
+      ...targetProfile.value,
+      balance: res.balance,
+    }
+    adminNotice.value =
+      mode === 'zero'
+        ? `已清零用户 ${targetProfile.value.user.id} 的 GP 配额（0）`
+        : `已重置并补满用户 ${targetProfile.value.user.id} 的 GP 配额（${formatNumber(res.balance)}）`
+  } catch (err: any) {
+    adminError.value = err?.message || '重置用户配额失败'
+  } finally {
+    savingBalance.value = false
   }
 }
 
@@ -1626,7 +1656,7 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
                 v-model="searchUserId"
                 type="text"
                 class="aah-input aah-mono"
-                placeholder="输入用户 ID（例如 abc123）"
+                placeholder="输入用户 ID 或 TG ID（例如 abc123 或 123456789）"
                 required
               />
               <button type="submit" class="aah-btn aah-btn-primary" :disabled="searchingUser">
@@ -1715,6 +1745,45 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
                     </button>
                   </div>
                 </div>
+              </div>
+
+              <div class="notify-filter-btns" style="margin-top: 14px;">
+                <button
+                  type="button"
+                  class="aah-btn aah-btn-primary btn-sm"
+                  :disabled="savingBalance"
+                  @click="handleResetBalance('full')"
+                >
+                  <Loader2 v-if="savingBalance" :size="13" class="spin" />
+                  <RefreshCw v-else :size="13" />
+                  <span>重置配额（补满）</span>
+                </button>
+                <button
+                  type="button"
+                  class="aah-btn aah-btn-secondary btn-sm"
+                  :disabled="savingBalance"
+                  @click="handleResetBalance('zero')"
+                >
+                  <span>清零配额</span>
+                </button>
+                <button
+                  v-if="targetProfile.user.status !== 'banned'"
+                  type="button"
+                  class="aah-btn aah-btn-danger btn-sm"
+                  :disabled="savingStatus"
+                  @click="handleQuickStatus('banned')"
+                >
+                  <span>一键封禁账号</span>
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="aah-btn aah-btn-secondary btn-sm"
+                  :disabled="savingStatus"
+                  @click="handleQuickStatus('active')"
+                >
+                  <span>一键解封账号</span>
+                </button>
               </div>
             </div>
           </section>
