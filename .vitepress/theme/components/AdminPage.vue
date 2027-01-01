@@ -44,6 +44,8 @@ const {
   state,
   isLoggedIn,
   isSiteAdmin,
+  isPrivilegedUser,
+  canViewMonitor,
   initAuthFromStorage,
   adminLogin,
   adminLogout,
@@ -156,7 +158,7 @@ async function copyValue(tag: string, text: string) {
 // ── Nodes & Users ──
 
 async function refreshHealth() {
-  if (!isSiteAdmin.value) return
+  if (!canViewMonitor.value) return
   loadingHealth.value = true
   adminError.value = ''
   tokenNotConfigured.value = false
@@ -557,13 +559,19 @@ onMounted(async () => {
   if (isSiteAdmin.value) {
     if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
     await Promise.all([refreshHealth(), loadMailConfig()])
+  } else if (canViewMonitor.value) {
+    activeTab.value = 'overview'
+    await refreshHealth()
   }
 })
 
-watch(isSiteAdmin, async (allowed) => {
-  if (allowed) {
+watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
+  if (admin) {
     if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
     await Promise.all([refreshHealth(), loadMailConfig()])
+  } else if (monitor) {
+    activeTab.value = 'overview'
+    await refreshHealth()
   }
 })
 </script>
@@ -571,23 +579,23 @@ watch(isSiteAdmin, async (allowed) => {
 <template>
   <div>
     <div class="aah-container-narrow">
-      <!-- 权限守卫：仅允许 CF 环境变量 ADMIN_TG_IDS 中的管理员进入 -->
-      <template v-if="!isSiteAdmin">
+      <!-- 权限守卫：仅允许管理员或特权用户进入 -->
+      <template v-if="!canViewMonitor">
         <div class="admin-hero">
           <span class="aah-badge aah-badge-rose">
             <Lock :size="13" />
             <span>访问受限</span>
           </span>
-          <h1 class="aah-page-title">仅限管理员访问</h1>
+          <h1 class="aah-page-title">仅限管理员与特权用户访问</h1>
           <p class="aah-page-desc">
-            管理后台仅对 Cloudflare 后台白名单（<code>ADMIN_TG_IDS</code>）中的管理员 Telegram 账号开放。
+            管理后台对 <code>ADMIN_TG_IDS</code> 管理员开放全部能力，对 <code>PRIVILEGED_TG_IDS</code> 特权用户仅开放点击统计与在线节点状态查看。
           </p>
         </div>
 
         <div class="aah-card login-card">
           <div v-if="state.loading" class="gate-loading">
             <Loader2 :size="20" class="spin text-indigo" />
-            <span>正在验证管理员登录状态…</span>
+            <span>正在验证账号权限…</span>
           </div>
           <template v-else-if="isLoggedIn">
             <div class="aah-alert aah-alert-rose">
@@ -595,7 +603,7 @@ watch(isSiteAdmin, async (allowed) => {
               <span>
                 当前登录账号（{{ state.user?.nickname || state.user?.id }}
                 <template v-if="state.user?.telegram_id">，TG ID: {{ state.user.telegram_id }}</template>
-                ）不在管理员白名单中。
+                ）不在管理员或特权用户白名单中。
               </span>
             </div>
             <a href="/account" class="aah-btn aah-btn-secondary submit-btn">
@@ -604,30 +612,38 @@ watch(isSiteAdmin, async (allowed) => {
           </template>
           <template v-else>
             <p class="token-tip">
-              请先前往账户中心使用管理员 Telegram 账号完成登录，登录后将自动直进管理后台与访客统计，无需手动输入密码。
+              请先前往账户中心完成登录，白名单内的管理员或特权用户将自动进入对应视图。
             </p>
             <a href="/account" class="aah-btn aah-btn-telegram submit-btn">
               <Send :size="16" />
-              <span>前往 Telegram 登录</span>
+              <span>前往登录</span>
             </a>
           </template>
         </div>
       </template>
 
-      <!-- 管理员已登录：多模块管理工作台 -->
+      <!-- 管理员或特权用户已登录 -->
       <template v-else>
         <div class="admin-header">
           <div>
             <div class="badge-row">
-              <span class="aah-badge aah-badge-emerald">
+              <span v-if="isSiteAdmin" class="aah-badge aah-badge-emerald">
                 <Shield :size="13" />
                 <span>管理员 · TG {{ state.user?.telegram_id }}</span>
               </span>
+              <span v-else class="aah-badge aah-badge-sky">
+                <Shield :size="13" />
+                <span>特权用户 · 只读监控{{ state.user?.telegram_id ? ` · TG ${state.user.telegram_id}` : '' }}</span>
+              </span>
               <span class="aah-badge aah-badge-indigo">{{ connectionModeLabel }}</span>
             </div>
-            <h1 class="aah-page-title">平台管理后台</h1>
+            <h1 class="aah-page-title">{{ isSiteAdmin ? '平台管理后台' : '在线节点状态' }}</h1>
             <p class="aah-page-desc">
-              集成节点监控、用户权限管理、ED25519 节点签发与官方域名邮件收发。
+              {{
+                isSiteAdmin
+                  ? '集成节点监控、用户权限管理、ED25519 节点签发与官方域名邮件收发。'
+                  : '特权用户只读视图：仅可查看在线工作节点实时状态与访客点击统计，其他管理操作已禁用。'
+              }}
             </p>
           </div>
 
@@ -647,7 +663,7 @@ watch(isSiteAdmin, async (allowed) => {
               <span>刷新节点</span>
             </button>
             <button
-              v-if="state.adminToken"
+              v-if="isSiteAdmin && state.adminToken"
               type="button"
               class="aah-btn aah-btn-danger"
               @click="clearManualToken"
@@ -658,8 +674,8 @@ watch(isSiteAdmin, async (allowed) => {
           </div>
         </div>
 
-        <!-- 顶部功能模块切换标签 -->
-        <div class="admin-tabs" role="tablist">
+        <!-- 顶部功能模块切换标签（仅管理员可见；特权用户锁定在只读节点监控） -->
+        <div v-if="isSiteAdmin" class="admin-tabs" role="tablist">
           <button
             type="button"
             class="admin-tab"
@@ -701,8 +717,8 @@ watch(isSiteAdmin, async (allowed) => {
         <!-- ═══════════════════════════════════════════ -->
         <!-- Tab 1: 节点与用户管理                        -->
         <!-- ═══════════════════════════════════════════ -->
-        <template v-if="activeTab === 'overview'">
-          <div v-if="tokenNotConfigured" class="aah-alert aah-alert-amber msg-box setup-banner">
+        <template v-if="activeTab === 'overview' || !isSiteAdmin">
+          <div v-if="tokenNotConfigured && isSiteAdmin" class="aah-alert aah-alert-amber msg-box setup-banner">
             <Info :size="18" class="shrink-icon" />
             <div class="setup-content">
               <strong>尚未检测到 Cloudflare 后端代理中的 <code>ADMIN_TOKEN</code>：</strong>
@@ -711,6 +727,7 @@ watch(isSiteAdmin, async (allowed) => {
               </p>
               <ul>
                 <li><code>ADMIN_TG_IDS</code>（明文）：管理员 Telegram ID 列表，例如 <code>123456789</code>（多人用英文逗号分隔）</li>
+                <li><code>PRIVILEGED_TG_IDS</code>（明文，可选）：特权用户白名单（仅可查看访客统计与在线节点状态）</li>
                 <li><code>ADMIN_TOKEN</code>（建议加密 Secret）：从后端服务器获取的管理员 Token</li>
               </ul>
               <button
@@ -726,8 +743,13 @@ watch(isSiteAdmin, async (allowed) => {
             </div>
           </div>
 
+          <div v-else-if="tokenNotConfigured && isPrivilegedUser" class="aah-alert aah-alert-amber msg-box">
+            <Info :size="18" class="shrink-icon" />
+            <span>管理员尚未在服务端配置节点监控代理（<code>ADMIN_TOKEN</code>），暂无法获取在线节点列表。</span>
+          </div>
+
           <form
-            v-if="showManualToken"
+            v-if="isSiteAdmin && showManualToken"
             class="aah-card manual-card"
             @submit.prevent="handleManualTokenSubmit"
           >
@@ -804,7 +826,7 @@ watch(isSiteAdmin, async (allowed) => {
             </div>
           </section>
 
-          <section class="aah-card section-card">
+          <section v-if="isSiteAdmin" class="aah-card section-card">
             <div class="section-head">
               <div class="section-title">
                 <UserCog :size="18" class="text-emerald" />
@@ -907,7 +929,7 @@ watch(isSiteAdmin, async (allowed) => {
         <!-- ═══════════════════════════════════════════ -->
         <!-- Tab 2: ED25519 节点签发工具                  -->
         <!-- ═══════════════════════════════════════════ -->
-        <template v-else-if="activeTab === 'sign'">
+        <template v-else-if="isSiteAdmin && activeTab === 'sign'">
           <section class="aah-card section-card">
             <div class="section-head">
               <div class="section-title">
@@ -1077,7 +1099,7 @@ watch(isSiteAdmin, async (allowed) => {
         <!-- ═══════════════════════════════════════════ -->
         <!-- Tab 3: 官方邮件收发中心（共享 D1 收件箱 + 贴图发信 + 发信日志） -->
         <!-- ═══════════════════════════════════════════ -->
-        <template v-else-if="activeTab === 'mail'">
+        <template v-else-if="isSiteAdmin && activeTab === 'mail'">
           <!-- 子导航与刷新 -->
           <div class="mail-toolbar">
             <div class="mode-pills">

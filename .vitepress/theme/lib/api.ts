@@ -66,6 +66,8 @@ interface AuthState {
   loading: boolean
   initialized: boolean
   serverIsAdmin: boolean | null
+  serverIsPrivileged: boolean | null
+  serverRole: 'admin' | 'privileged' | 'user' | null
   serverHasAdminToken: boolean | null
   serverHasNodePrivateKey: boolean | null
   serverHasMailSender: boolean | null
@@ -86,6 +88,8 @@ const state = reactive<AuthState>({
   loading: false,
   initialized: false,
   serverIsAdmin: null,
+  serverIsPrivileged: null,
+  serverRole: null,
   serverHasAdminToken: null,
   serverHasNodePrivateKey: null,
   serverHasMailSender: null,
@@ -148,6 +152,8 @@ async function requestJson<T>(
 export async function checkAdminSession(): Promise<void> {
   if (!isBrowser() || !state.apiKey) {
     state.serverIsAdmin = null
+    state.serverIsPrivileged = null
+    state.serverRole = null
     state.serverHasAdminToken = null
     return
   }
@@ -159,25 +165,39 @@ export async function checkAdminSession(): Promise<void> {
       headers: { Authorization: `Bearer ${state.apiKey}` },
     })
     if (!res.ok) {
-      // 本地 vitepress dev 无 CF Functions 时回退本地白名单
       state.serverIsAdmin = null
+      state.serverIsPrivileged = null
+      state.serverRole = null
       state.serverHasAdminToken = null
       return
     }
     const contentType = res.headers.get('content-type') || ''
     if (!contentType.includes('application/json')) {
       state.serverIsAdmin = null
+      state.serverIsPrivileged = null
+      state.serverRole = null
       state.serverHasAdminToken = null
       return
     }
     const data = await res.json()
     state.serverIsAdmin = Boolean(data?.isAdmin)
+    state.serverIsPrivileged = Boolean(data?.isPrivileged)
+    state.serverRole =
+      data?.role === 'admin' || data?.role === 'privileged'
+        ? data.role
+        : state.serverIsAdmin
+          ? 'admin'
+          : state.serverIsPrivileged
+            ? 'privileged'
+            : 'user'
     state.serverHasAdminToken = Boolean(data?.hasAdminToken)
     state.serverHasNodePrivateKey = Boolean(data?.hasNodePrivateKey)
     state.serverHasMailSender = Boolean(data?.hasMailSender)
     state.serverWebmailUrl = String(data?.webmailUrl || '')
   } catch {
     state.serverIsAdmin = null
+    state.serverIsPrivileged = null
+    state.serverRole = null
     state.serverHasAdminToken = null
     state.serverHasNodePrivateKey = null
     state.serverHasMailSender = null
@@ -234,6 +254,8 @@ export function logoutUser() {
   state.boostCount = 0
   state.boostChannel = ''
   state.serverIsAdmin = null
+  state.serverIsPrivileged = null
+  state.serverRole = null
   state.serverHasAdminToken = null
   if (isBrowser()) {
     localStorage.removeItem(STORAGE_KEYS.apiKey)
@@ -663,10 +685,16 @@ export async function adminDeleteMail(id: string): Promise<{ ok: boolean }> {
 export function useAuthStore() {
   const isLoggedIn = computed(() => Boolean(state.user && state.apiKey))
   const isSiteAdmin = computed(() => Boolean(isLoggedIn.value && state.serverIsAdmin === true))
+  const isPrivilegedUser = computed(() =>
+    Boolean(isLoggedIn.value && !isSiteAdmin.value && state.serverIsPrivileged === true)
+  )
+  const canViewMonitor = computed(() => Boolean(isSiteAdmin.value || isPrivilegedUser.value))
   return {
     state,
     isLoggedIn,
     isSiteAdmin,
+    isPrivilegedUser,
+    canViewMonitor,
     initAuthFromStorage,
     checkAdminSession,
     setApiBase,

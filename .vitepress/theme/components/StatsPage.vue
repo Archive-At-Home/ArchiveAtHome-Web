@@ -24,7 +24,7 @@ import {
 import SiteFooter from './SiteFooter.vue'
 import { useAuthStore } from '../lib/api'
 
-const { state, isLoggedIn, isSiteAdmin, initAuthFromStorage } = useAuthStore()
+const { state, isLoggedIn, isSiteAdmin, canViewMonitor, initAuthFromStorage } = useAuthStore()
 
 interface ToolStat {
   id: string
@@ -156,7 +156,7 @@ function getDeviceIcon(name: string) {
 }
 
 async function loadStats() {
-  if (!isSiteAdmin.value) return
+  if (!canViewMonitor.value) return
   loading.value = true
   error.value = ''
   try {
@@ -173,7 +173,7 @@ async function loadStats() {
     })
     const json = await res.json().catch(() => null)
     if (res.status === 401 || res.status === 403) {
-      throw new Error(json?.error || '无权限访问统计接口，请使用管理员 Telegram 账号登录。')
+      throw new Error(json?.error || '无权限访问统计接口，请使用管理员或特权用户账号登录。')
     }
     if (!res.ok || !json || json.error) {
       throw new Error(json?.error || `HTTP ${res.status}`)
@@ -212,14 +212,14 @@ function toggleAutoRefresh() {
 
 onMounted(() => {
   initAuthFromStorage()
-  if (isSiteAdmin.value) {
+  if (canViewMonitor.value) {
     loadStats()
   } else {
     loading.value = false
   }
 })
 
-watch(isSiteAdmin, (allowed) => {
+watch(canViewMonitor, (allowed) => {
   if (allowed) {
     loadStats()
   }
@@ -232,22 +232,22 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <div v-if="!isSiteAdmin" class="aah-container-narrow">
+    <div v-if="!canViewMonitor" class="aah-container-narrow">
       <div class="gate-hero">
         <span class="aah-badge aah-badge-rose">
           <Lock :size="13" />
           <span>访问受限</span>
         </span>
-        <h1 class="aah-page-title">访客统计仅限管理员查看</h1>
+        <h1 class="aah-page-title">访客统计仅限管理员与特权用户查看</h1>
         <p class="aah-page-desc">
-          为保护站点运营数据，统计面板与接口仅对管理员 Telegram 账号开放。
+          为保护站点运营数据，统计面板与接口仅对白名单内的管理员和特权用户开放。
         </p>
       </div>
 
       <div class="aah-card gate-card">
         <div v-if="state.loading" class="gate-loading">
           <Loader2 :size="20" class="spin text-indigo" />
-          <span>正在验证管理员登录状态…</span>
+          <span>正在验证账号权限…</span>
         </div>
         <template v-else-if="isLoggedIn">
           <div class="aah-alert aah-alert-rose">
@@ -255,18 +255,18 @@ onBeforeUnmount(() => {
             <span>
               当前登录账号（{{ state.user?.nickname || state.user?.id }}
               <template v-if="state.user?.telegram_id">，TG ID: {{ state.user.telegram_id }}</template>
-              ）无权查看站点统计。
+              ）不在管理员或特权用户白名单中。
             </span>
           </div>
           <a href="/account" class="aah-btn aah-btn-secondary gate-btn">返回账户控制台</a>
         </template>
         <template v-else>
           <p class="gate-tip">
-            请先前往账户中心使用管理员 Telegram 账号完成登录。
+            请先前往账户中心使用已授权的账号完成登录。
           </p>
           <a href="/account" class="aah-btn aah-btn-telegram gate-btn">
             <Send :size="16" />
-            <span>前往 Telegram 登录</span>
+            <span>前往登录</span>
           </a>
         </template>
       </div>
@@ -276,6 +276,10 @@ onBeforeUnmount(() => {
       <div class="stats-header">
         <div>
           <div class="badge-row">
+            <span class="aah-badge" :class="isSiteAdmin ? 'aah-badge-emerald' : 'aah-badge-sky'">
+              <ShieldCheck :size="13" />
+              <span>{{ isSiteAdmin ? '管理员' : '特权用户 · 只读' }}</span>
+            </span>
             <span class="aah-badge aah-badge-indigo">
               <Database :size="13" />
               <span>{{ engineLabel }}</span>

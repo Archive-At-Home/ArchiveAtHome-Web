@@ -1,7 +1,7 @@
 import {
   JSON_HEADERS,
   getApiBase,
-  verifyAdminByApiKey,
+  verifyAccessByApiKey,
 } from '../../../server-lib/admin-auth.js'
 
 // 仅允许转发明确的管理 API 路径，防止任意路径代理
@@ -32,8 +32,9 @@ export async function onRequest(context) {
     })
   }
 
-  // 1. 校验请求者是否为 CF 环境变量 ADMIN_TG_IDS 中的管理员
-  const auth = await verifyAdminByApiKey(request, env)
+  // 1. 仅 GET /api/admin/health（在线节点状态）对特权用户开放，其余接口严格仅限管理员
+  const isReadOnlyHealth = request.method === 'GET' && normalizedPath === 'health'
+  const auth = await verifyAccessByApiKey(request, env, { allowPrivileged: isReadOnlyHealth })
   if (!auth.ok) {
     return new Response(JSON.stringify({ error: auth.error }), {
       status: auth.status,

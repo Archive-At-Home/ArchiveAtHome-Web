@@ -1,16 +1,20 @@
-import { JSON_HEADERS, verifyAdminByApiKey } from '../../../server-lib/admin-auth.js'
+import { JSON_HEADERS, verifyAccessByApiKey } from '../../../server-lib/admin-auth.js'
 
 // GET /api/admin/session
-// 根据 Cloudflare Pages 后台环境变量 ADMIN_TG_IDS 判断当前登录用户是否为管理员，
-// 并返回已启用的后台能力状态（绝不向前端暴露任何 Secret）。
+// 根据 Cloudflare Pages 后台环境变量 ADMIN_TG_IDS / PRIVILEGED_TG_IDS 判断当前登录用户角色，
+// 并返回其对应可见的能力状态（绝不向前端暴露任何 Secret，也不向特权用户暴露纯管理员配置）。
 export async function onRequestGet(context) {
   const { request, env } = context
-  const auth = await verifyAdminByApiKey(request, env)
+  const auth = await verifyAccessByApiKey(request, env, { allowPrivileged: true })
 
-  if (auth.ok) {
+  if (auth.ok && auth.role === 'admin') {
     return new Response(
       JSON.stringify({
+        role: 'admin',
         isAdmin: true,
+        isPrivileged: false,
+        canViewStats: true,
+        canViewNodes: true,
         hasAdminToken: Boolean(String(env?.ADMIN_TOKEN || '').trim()),
         hasNodePrivateKey: Boolean(String(env?.NODE_PRIVATE_KEY || '').trim()),
         hasMailSender: Boolean(
@@ -23,9 +27,31 @@ export async function onRequestGet(context) {
     )
   }
 
+  if (auth.ok && auth.role === 'privileged') {
+    return new Response(
+      JSON.stringify({
+        role: 'privileged',
+        isAdmin: false,
+        isPrivileged: true,
+        canViewStats: true,
+        canViewNodes: true,
+        hasAdminToken: Boolean(String(env?.ADMIN_TOKEN || '').trim()),
+        hasNodePrivateKey: false,
+        hasMailSender: false,
+        webmailUrl: '',
+        telegramId: auth.tgId || null,
+      }),
+      { status: 200, headers: JSON_HEADERS }
+    )
+  }
+
   return new Response(
     JSON.stringify({
+      role: auth.role || 'user',
       isAdmin: false,
+      isPrivileged: false,
+      canViewStats: false,
+      canViewNodes: false,
       hasAdminToken: false,
       hasNodePrivateKey: false,
       hasMailSender: false,

@@ -24,7 +24,7 @@ interface ToolItem {
   href: string
 }
 
-const { isSiteAdmin } = useAuthStore()
+const { canViewMonitor } = useAuthStore()
 
 const friendProjects: ToolItem[] = [
   {
@@ -87,7 +87,7 @@ function track(tool: string) {
             聚合站长关联项目、推荐商店以及实用归档辅助工具。
           </p>
         </div>
-        <a v-if="isSiteAdmin" href="/stats" class="aah-btn aah-btn-secondary">
+        <a v-if="canViewMonitor" href="/stats" class="aah-btn aah-btn-secondary">
           <BarChart3 :size="16" />
           <span>查看访客统计</span>
         </a>

@@ -38,6 +38,7 @@ const {
   state,
   isLoggedIn,
   isSiteAdmin,
+  canViewMonitor,
   initAuthFromStorage,
   setApiBase,
   logoutUser,
@@ -554,14 +555,14 @@ onMounted(async () => {
           </div>
 
           <div class="dash-actions">
-            <template v-if="isSiteAdmin">
+            <template v-if="canViewMonitor">
               <a href="/stats" class="aah-btn aah-btn-secondary">
                 <BarChart3 :size="15" />
                 <span>访客统计</span>
               </a>
               <a href="/admin" class="aah-btn aah-btn-secondary">
                 <Shield :size="15" />
-                <span>管理后台</span>
+                <span>{{ isSiteAdmin ? '管理后台' : '在线节点' }}</span>
               </a>
             </template>
             <button type="button" class="aah-btn aah-btn-danger" @click="logoutUser">

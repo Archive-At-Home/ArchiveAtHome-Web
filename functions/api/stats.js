@@ -1,10 +1,10 @@
 import { queryStatsD1, queryStatsKV } from '../../server-lib/analytics.js'
-import { JSON_HEADERS, verifyAdminByApiKey } from '../../server-lib/admin-auth.js'
+import { JSON_HEADERS, verifyAccessByApiKey } from '../../server-lib/admin-auth.js'
 
 export async function onRequestGet(context) {
   const { request, env } = context
 
-  const auth = await verifyAdminByApiKey(request, env)
+  const auth = await verifyAccessByApiKey(request, env, { allowPrivileged: true })
   if (!auth.ok) {
     return new Response(JSON.stringify({ error: auth.error }), {
       status: auth.status,

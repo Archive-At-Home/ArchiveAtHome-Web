@@ -3,7 +3,7 @@ import { onMounted } from 'vue'
 import { BarChart3, LogIn, Shield, User } from 'lucide-vue-next'
 import { useAuthStore } from '../lib/api'
 
-const { state, isLoggedIn, isSiteAdmin, initAuthFromStorage } = useAuthStore()
+const { state, isLoggedIn, isSiteAdmin, canViewMonitor, initAuthFromStorage } = useAuthStore()
 
 onMounted(() => {
   initAuthFromStorage()
@@ -12,14 +12,18 @@ onMounted(() => {
 
 <template>
   <div class="nav-auth-wrap">
-    <template v-if="isSiteAdmin">
-      <a href="/stats" class="nav-admin-link" title="访客统计（仅管理员可见）">
+    <template v-if="canViewMonitor">
+      <a href="/stats" class="nav-admin-link" title="访客与点击统计">
         <BarChart3 :size="14" />
         <span>统计</span>
       </a>
-      <a href="/admin" class="nav-admin-link nav-admin-shield" title="管理后台（仅管理员可见）">
+      <a
+        href="/admin"
+        class="nav-admin-link nav-admin-shield"
+        :title="isSiteAdmin ? '管理后台' : '在线节点状态（特权只读）'"
+      >
         <Shield :size="14" />
-        <span>管理</span>
+        <span>{{ isSiteAdmin ? '管理' : '节点' }}</span>
       </a>
     </template>
 
