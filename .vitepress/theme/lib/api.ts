@@ -47,6 +47,28 @@ export interface NodeInfo {
   gp_cost_willingness: number
   version: string
   reported_at: string
+  paused?: boolean
+  free_quota_only?: boolean
+  override?: { paused?: boolean; free_quota_only?: boolean } | null
+}
+
+/**
+ * 统一判定节点的配额工作模式（区分「仅免费」「免费 + GP」「仅 GP」「无可用配额」）：
+ * 当节点配置 max_gp_cost: 0（不消耗 GP，上报 gp_balance=0）或开启 free_quota_only 且有免费配额时，显示「仅免费」。
+ */
+export function getNodeQuotaBadge(node: {
+  have_free_quota?: boolean | null
+  gp_balance?: number | null
+  free_quota_only?: boolean | null
+  override?: { free_quota_only?: boolean | null } | null
+}): { label: string; badgeClass: string } {
+  const hasFree = Boolean(node.have_free_quota)
+  const freeOnly = Boolean(node.free_quota_only || node.override?.free_quota_only)
+  const hasGp = !freeOnly && Number(node.gp_balance || 0) > 0
+  if (hasFree && hasGp) return { label: '免费 + GP', badgeClass: 'aah-badge-emerald' }
+  if (hasFree && !hasGp) return { label: '仅免费', badgeClass: 'aah-badge-sky' }
+  if (!hasFree && hasGp) return { label: '仅 GP', badgeClass: 'aah-badge-amber' }
+  return { label: '无可用配额', badgeClass: 'aah-badge-rose' }
 }
 
 export interface AdminHealthResponse {

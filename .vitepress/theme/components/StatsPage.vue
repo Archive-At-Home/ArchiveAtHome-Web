@@ -27,6 +27,7 @@ import SiteFooter from './SiteFooter.vue'
 import {
   type DetailedNodeStatItem,
   type PublicStatsResponse,
+  getNodeQuotaBadge,
   useAuthStore,
 } from '../lib/api'
 
@@ -664,8 +665,8 @@ onBeforeUnmount(() => {
                       <span class="aah-badge" :class="n.online ? 'aah-badge-emerald' : 'aah-badge-rose'">
                         {{ n.online ? (n.paused ? '已暂停' : '在线') : '离线' }}
                       </span>
-                      <span v-if="n.online" class="aah-badge" :class="n.have_free_quota ? 'aah-badge-sky' : 'aah-badge-amber'">
-                        {{ n.have_free_quota ? '免费+GP' : '仅 GP' }}
+                      <span v-if="n.online" class="aah-badge" :class="getNodeQuotaBadge(n).badgeClass">
+                        {{ getNodeQuotaBadge(n).label }}
                       </span>
                     </div>
                   </td>

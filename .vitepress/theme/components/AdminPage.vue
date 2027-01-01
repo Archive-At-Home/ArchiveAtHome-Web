@@ -42,6 +42,7 @@ import {
   type SiteRoleItem,
   type SponsorItem,
   type UserProfile,
+  getNodeQuotaBadge,
   useAuthStore,
 } from '../lib/api'
 
@@ -1199,9 +1200,9 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                   <span class="node-id aah-mono" :title="node.id">{{ node.id }}</span>
                   <span
                     class="aah-badge node-quota-badge"
-                    :class="node.have_free_quota ? 'aah-badge-emerald' : 'aah-badge-amber'"
+                    :class="getNodeQuotaBadge(node).badgeClass"
                   >
-                    {{ node.have_free_quota ? '有免费配额' : '仅 GP' }}
+                    {{ getNodeQuotaBadge(node).label }}
                   </span>
                 </div>
                 <div class="node-meta">

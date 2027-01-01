@@ -12,7 +12,7 @@ import {
   Server,
   ShieldCheck,
 } from 'lucide-vue-next'
-import { type MyNodeItem, useAuthStore } from '../lib/api'
+import { type MyNodeItem, getNodeQuotaBadge, useAuthStore } from '../lib/api'
 
 const { isLoggedIn, state, getMyNodes, updateMyNodeOverride, sendMyNodeRemoteConfig } = useAuthStore()
 
@@ -185,7 +185,7 @@ watch(
             <span>v{{ node.info.version || '?' }}</span>
             <span>· GP {{ formatNum(node.info.gp_balance) }}</span>
             <span>· 今日已耗 {{ formatNum(node.today_gp) }}</span>
-            <span>· {{ node.info.have_free_quota ? '有免费配额' : '仅 GP' }}</span>
+            <span>· {{ getNodeQuotaBadge(node.info).label }}</span>
           </div>
         </div>
 
