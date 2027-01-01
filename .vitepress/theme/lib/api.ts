@@ -1170,6 +1170,7 @@ export interface MyNodeItem extends NodeBindingItem {
     free_quota_only?: boolean
     max_gp_cost?: number | null
     remote_control_enabled?: boolean
+    remote_control_require_signature?: boolean
     allow_cookie_update?: boolean
   }) | null
 }
@@ -1325,12 +1326,17 @@ export async function sendMyNodeRemoteConfig(
     gp_cost_willingness?: number
     max_gp_cost?: number
     cookie?: string
-  }
+  },
+  options: { requireSignature?: boolean } = {}
 ): Promise<{ success: boolean; message?: string; error?: string }> {
   if (!state.apiKey) throw new Error('请先登录')
-  const cleanSecret = secret.trim()
-  if (cleanSecret.length < 8) {
-    throw new Error('请输入节点本地配置的 remote_control.secret（至少 8 位）')
+  const cleanSecret = (secret || '').trim()
+  const needSig = options.requireSignature !== false
+  if (needSig && cleanSecret.length < 8) {
+    throw new Error('该节点启用了零信任签名模式，请输入节点本地配置的 remote_control.secret（至少 8 位）')
+  }
+  if (!needSig && cleanSecret.length > 0 && cleanSecret.length < 8) {
+    throw new Error('若填写 remote_control.secret，长度需至少 8 位（绑定账户免密模式请留空）')
   }
   const request_id =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -1349,10 +1355,13 @@ export async function sendMyNodeRemoteConfig(
     ...(payload.max_gp_cost !== undefined ? { max_gp_cost: payload.max_gp_cost } : {}),
     ...(payload.cookie ? { cookie: payload.cookie } : {}),
   }
-  const signature = await signNodeConfigUpdateInBrowser(cleanSecret, reqBody)
+  const signature = cleanSecret ? await signNodeConfigUpdateInBrowser(cleanSecret, reqBody) : ''
   return await requestJson(
     '/api/my-nodes',
-    { method: 'POST', body: JSON.stringify({ ...reqBody, signature }) },
+    {
+      method: 'POST',
+      body: JSON.stringify(signature ? { ...reqBody, signature } : reqBody),
+    },
     state.apiKey
   )
 }

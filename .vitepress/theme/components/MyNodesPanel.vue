@@ -92,26 +92,39 @@ async function handleSaveSchedule(node: MyNodeItem) {
   }
 }
 
+function nodeRequiresSignature(node: MyNodeItem): boolean {
+  // 新版节点明确上报 remote_control_require_signature=false 时进入绑定账户免密模式；老节点默认按需要签名兼容
+  if (node.info?.remote_control_require_signature === false) return false
+  return true
+}
+
 async function handleSendRemoteConfig(node: MyNodeItem) {
   const d = drafts[node.node_id]
   if (!d) return
   savingId.value = node.node_id
   notice.value = ''
   error.value = ''
+  const requireSig = nodeRequiresSignature(node)
   try {
-    const res = await sendMyNodeRemoteConfig(d.secret, {
-      node_id: node.node_id,
-      paused: d.paused,
-      free_quota_only: d.free_quota_only,
-      gp_cost_willingness: Math.min(5, Math.max(1, Math.round(Number(d.gp_cost_willingness) || 3))),
-      max_gp_cost: Math.max(-1, Math.round(Number(d.max_daily_gp) ?? -1)),
-      ...(d.cookie.trim() ? { cookie: d.cookie.trim() } : {}),
-    })
+    const res = await sendMyNodeRemoteConfig(
+      requireSig ? d.secret : '',
+      {
+        node_id: node.node_id,
+        paused: d.paused,
+        free_quota_only: d.free_quota_only,
+        gp_cost_willingness: Math.min(5, Math.max(1, Math.round(Number(d.gp_cost_willingness) || 3))),
+        max_gp_cost: Math.max(-1, Math.round(Number(d.max_daily_gp) ?? -1)),
+        ...(d.cookie.trim() ? { cookie: d.cookie.trim() } : {}),
+      },
+      { requireSignature: requireSig }
+    )
     d.cookie = ''
-    notice.value = `节点 ${node.node_id} 已本地验签并热更新成功：${res.message || 'ok'}`
+    notice.value = requireSig
+      ? `节点 ${node.node_id} 已本地验签并热更新成功：${res.message || 'ok'}`
+      : `节点 ${node.node_id} 已通过绑定账户热更新成功：${res.message || 'ok'}`
     await loadMyNodes()
   } catch (err: any) {
-    error.value = err?.message || '零信任远程热更新失败'
+    error.value = err?.message || '节点远程热更新失败'
   } finally {
     savingId.value = ''
   }
@@ -177,7 +190,7 @@ watch(
               {{ node.online ? '在线' : '离线' }}
             </span>
             <span v-if="node.info?.remote_control_enabled" class="aah-badge aah-badge-indigo">
-              零信任热更新就绪
+              {{ nodeRequiresSignature(node) ? '零信任热更新就绪' : '账户绑定免密热更新' }}
             </span>
             <span v-if="node.note" class="mn-note">{{ node.note }}</span>
           </div>
@@ -206,7 +219,7 @@ watch(
             @click="activeMode[node.node_id] = 'remote'"
           >
             <KeyRound :size="14" />
-            <span>零信任签名热更新（节点本体）</span>
+            <span>节点本体热更新（{{ nodeRequiresSignature(node) ? '签名模式' : '绑定账户免密' }}）</span>
           </button>
         </div>
 
@@ -246,14 +259,18 @@ watch(
           </div>
 
           <template v-if="activeMode[node.node_id] === 'remote'">
-            <div class="mn-field">
-              <label>节点本地 <code>remote_control.secret</code>（仅在浏览器本地算签名，绝不上传）</label>
+            <div v-if="nodeRequiresSignature(node)" class="mn-field">
+              <label>节点本地 <code>remote_control.secret</code>（仅在浏览器本地算签名，绝不上传；如需免密请在节点配置留空 secret）</label>
               <input
                 v-model="drafts[node.node_id].secret"
                 type="password"
                 class="aah-input aah-mono"
                 placeholder="输入您在节点 config.yaml 中设置的 remote_control.secret"
               />
+            </div>
+            <div v-else class="aah-alert aah-alert-emerald mn-msg" style="margin-bottom: 0;">
+              <ShieldCheck :size="15" class="shrink-icon" />
+              <span>当前节点已启用<b>绑定账户免密热更新</b>，直接信任您的绑定 TG 身份，无需输入额外密钥。</span>
             </div>
             <div v-if="node.info?.allow_cookie_update" class="mn-field">
               <label>热更新 E-Hentai Cookie（留空则不修改，仅在节点开启 allow_cookie_update 时可用）</label>
@@ -287,7 +304,15 @@ watch(
             >
               <Loader2 v-if="savingId === node.node_id" :size="14" class="spin" />
               <Send v-else :size="14" />
-              <span>{{ node.online ? '本地签名并热更新节点' : '节点当前离线' }}</span>
+              <span>
+                {{
+                  !node.online
+                    ? '节点当前离线'
+                    : nodeRequiresSignature(node)
+                      ? '本地签名并热更新节点'
+                      : '一键热更新节点'
+                }}
+              </span>
             </button>
           </div>
         </div>

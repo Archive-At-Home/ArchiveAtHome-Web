@@ -279,8 +279,8 @@ export async function onRequestPost(context) {
   }
 
   const nodeId = String(body?.node_id || '').trim()
-  if (!nodeId || !body?.signature || !body?.request_id) {
-    return new Response(JSON.stringify({ error: '缺少 node_id、request_id 或本地 HMAC 签名' }), {
+  if (!nodeId || !body?.request_id) {
+    return new Response(JSON.stringify({ error: '缺少 node_id 或 request_id' }), {
       status: 400,
       headers: JSON_HEADERS,
     })
