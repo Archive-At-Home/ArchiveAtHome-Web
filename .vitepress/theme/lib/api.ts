@@ -17,6 +17,7 @@ export interface AahUser {
   nickname: string
   provider: string
   telegram_id?: number | null
+  google_id?: string | null
   api_key: string
   status: 'active' | 'suspended' | 'banned' | string
   level: number
@@ -27,6 +28,10 @@ export interface AahUser {
 export interface UserProfile {
   user: AahUser
   balance: number
+  effective_level?: number
+  boosted?: boolean
+  boost_count?: number
+  boost_channel?: string
 }
 
 export interface ParseResult {
@@ -54,6 +59,10 @@ interface AuthState {
   apiKey: string
   user: AahUser | null
   balance: number | null
+  effectiveLevel: number | null
+  boosted: boolean
+  boostCount: number
+  boostChannel: string
   loading: boolean
   initialized: boolean
   serverIsAdmin: boolean | null
@@ -67,6 +76,10 @@ const state = reactive<AuthState>({
   apiKey: '',
   user: null,
   balance: null,
+  effectiveLevel: null,
+  boosted: false,
+  boostCount: 0,
+  boostChannel: '',
   loading: false,
   initialized: false,
   serverIsAdmin: null,
@@ -204,11 +217,28 @@ export function logoutUser() {
   state.apiKey = ''
   state.user = null
   state.balance = null
+  state.effectiveLevel = null
+  state.boosted = false
+  state.boostCount = 0
+  state.boostChannel = ''
   state.serverIsAdmin = null
   state.serverHasAdminToken = null
   if (isBrowser()) {
     localStorage.removeItem(STORAGE_KEYS.apiKey)
   }
+}
+
+function applyProfileToState(profile: UserProfile, fallbackKey?: string) {
+  saveApiKey(profile.user?.api_key || fallbackKey || state.apiKey)
+  state.user = profile.user
+  state.balance = profile.balance
+  state.effectiveLevel =
+    typeof profile.effective_level === 'number'
+      ? profile.effective_level
+      : (profile.user?.level ?? 0)
+  state.boosted = Boolean(profile.boosted)
+  state.boostCount = Number(profile.boost_count || 0)
+  state.boostChannel = profile.boost_channel || ''
 }
 
 export async function refreshProfile(keyOverride?: string): Promise<UserProfile> {
@@ -224,9 +254,7 @@ export async function refreshProfile(keyOverride?: string): Promise<UserProfile>
       { method: 'GET' },
       key
     )
-    saveApiKey(profile.user?.api_key || key)
-    state.user = profile.user
-    state.balance = profile.balance
+    applyProfileToState(profile, key)
     // 同步向 Cloudflare Pages 校验管理员白名单 (ADMIN_TG_IDS)
     await checkAdminSession()
     return profile
@@ -238,6 +266,58 @@ export async function refreshProfile(keyOverride?: string): Promise<UserProfile>
   } finally {
     state.loading = false
   }
+}
+
+export async function refreshBoostStatus(): Promise<UserProfile> {
+  if (!state.apiKey) throw new Error('尚未登录')
+  const profile = await requestJson<UserProfile>(
+    `${state.apiBase}/api/v1/me/refresh-boost`,
+    { method: 'POST' },
+    state.apiKey
+  )
+  applyProfileToState(profile)
+  return profile
+}
+
+export function getGoogleLoginUrl(redirectPath = '/account.html'): string {
+  if (!isBrowser()) return `${state.apiBase}/auth/google/login`
+  const redirectUrl = new URL(redirectPath, window.location.origin).toString()
+  const url = new URL('/auth/google/login', state.apiBase)
+  url.searchParams.set('redirect_url', redirectUrl)
+  url.searchParams.set('param_name', 'api_key')
+  return url.toString()
+}
+
+export async function startBindTelegram(redirectPath = '/account.html'): Promise<string> {
+  if (!state.apiKey) throw new Error('尚未登录')
+  const redirectUrl = isBrowser()
+    ? new URL(redirectPath, window.location.origin).toString()
+    : ''
+  const res = await requestJson<{ bind_url: string }>(
+    `${state.apiBase}/api/v1/me/bind-telegram/init`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ redirect_url: redirectUrl }),
+    },
+    state.apiKey
+  )
+  return res.bind_url
+}
+
+export async function startBindGoogle(redirectPath = '/account.html'): Promise<string> {
+  if (!state.apiKey) throw new Error('尚未登录')
+  const redirectUrl = isBrowser()
+    ? new URL(redirectPath, window.location.origin).toString()
+    : ''
+  const res = await requestJson<{ auth_url: string }>(
+    `${state.apiBase}/api/v1/me/bind-google/init`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ redirect_url: redirectUrl }),
+    },
+    state.apiKey
+  )
+  return res.auth_url
 }
 
 export async function refreshBalance(): Promise<number> {
@@ -316,18 +396,45 @@ export function getTelegramLoginUrl(redirectPath = '/account.html'): string {
   return url.toString()
 }
 
-export async function consumeTelegramCallback(): Promise<boolean> {
-  if (!isBrowser()) return false
+export async function consumeOAuthCallback(): Promise<{
+  loggedIn?: boolean
+  bound?: string | null
+  error?: string | null
+}> {
+  if (!isBrowser()) return {}
   const url = new URL(window.location.href)
   const key = url.searchParams.get('api_key') || url.searchParams.get('start')
-  if (!key || !key.startsWith('sk-')) return false
+  const bound = url.searchParams.get('bound')
+  const authError = url.searchParams.get('auth_error')
+
+  if (!key && !bound && !authError) return {}
 
   url.searchParams.delete('api_key')
   url.searchParams.delete('start')
+  url.searchParams.delete('bound')
+  url.searchParams.delete('auth_error')
   window.history.replaceState({}, '', url.pathname + url.search + url.hash)
 
-  await refreshProfile(key)
-  return true
+  if (authError) {
+    return { error: authError }
+  }
+
+  if (key && key.startsWith('sk-')) {
+    await refreshProfile(key)
+    return { loggedIn: true }
+  }
+
+  if (bound && state.apiKey) {
+    await refreshProfile()
+    return { bound }
+  }
+
+  return { bound }
+}
+
+export async function consumeTelegramCallback(): Promise<boolean> {
+  const res = await consumeOAuthCallback()
+  return Boolean(res.loggedIn)
 }
 
 export async function parseGallery(
@@ -482,10 +589,15 @@ export function useAuthStore() {
     logoutUser,
     refreshProfile,
     refreshBalance,
+    refreshBoostStatus,
     resetUserApiKey,
     loginWithEmail,
     registerWithEmail,
     getTelegramLoginUrl,
+    getGoogleLoginUrl,
+    startBindTelegram,
+    startBindGoogle,
+    consumeOAuthCallback,
     consumeTelegramCallback,
     parseGallery,
     extractGalleryInput,

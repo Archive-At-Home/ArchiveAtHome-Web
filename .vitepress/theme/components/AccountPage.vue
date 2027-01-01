@@ -7,15 +7,17 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  Crown,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
   Link2,
   Loader2,
   LogOut,
-  Mail,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Send,
   Settings2,
@@ -26,7 +28,6 @@ import {
 import SiteFooter from './SiteFooter.vue'
 import {
   DEFAULT_API_BASE,
-  EMAIL_AUTH_RESERVED,
   buildArchiveVariantUrl,
   isHathArchiveUrl,
   type ParseResult,
@@ -42,21 +43,19 @@ const {
   logoutUser,
   refreshProfile,
   refreshBalance,
+  refreshBoostStatus,
   resetUserApiKey,
-  loginWithEmail,
-  registerWithEmail,
   getTelegramLoginUrl,
-  consumeTelegramCallback,
+  getGoogleLoginUrl,
+  startBindTelegram,
+  startBindGoogle,
+  consumeOAuthCallback,
   parseGallery,
   extractGalleryInput,
 } = useAuthStore()
 
 // Auth form state
-const authTab = ref<'telegram' | 'email' | 'apikey'>('telegram')
-const emailMode = ref<'login' | 'register'>('login')
-const email = ref('')
-const password = ref('')
-const nickname = ref('')
+const authTab = ref<'oauth' | 'apikey'>('oauth')
 const manualApiKey = ref('')
 const authError = ref('')
 const authSuccess = ref('')
@@ -70,6 +69,9 @@ const serverInput = ref(DEFAULT_API_BASE)
 const showApiKey = ref(false)
 const copiedKey = ref(false)
 const refreshingBalance = ref(false)
+const refreshingBoost = ref(false)
+const bindingTg = ref(false)
+const bindingGoogle = ref(false)
 const confirmReset = ref(false)
 const resettingKey = ref(false)
 const dashboardNotice = ref('')
@@ -135,6 +137,40 @@ const currentVariantLabel = computed(() => {
   return `${quality} · ${lang} (/${flag})`
 })
 
+const effectiveTierLevel = computed(() =>
+  state.effectiveLevel !== null ? state.effectiveLevel : (state.user?.level ?? 0)
+)
+
+const tierBadge = computed(() => {
+  const lvl = effectiveTierLevel.value
+  if (lvl >= 1) {
+    return {
+      text: state.boosted ? `助推 VIP (Lv.${lvl})` : `VIP 高级档 (Lv.${lvl})`,
+      cls: 'aah-badge-amber',
+      quotaDesc: '5x 恢复速率 · 3,024,000 容量上限',
+    }
+  }
+  if (lvl < 0) {
+    return {
+      text: 'Google 基础档 (Lv.-1)',
+      cls: 'aah-badge-sky',
+      quotaDesc: '1 天容量上限 (86,400) · 绑定 Telegram 即可升级 7 倍容量',
+    }
+  }
+  return {
+    text: '标准档 (Lv.0)',
+    cls: 'aah-badge-indigo',
+    quotaDesc: '7 天容量上限 (604,800) · 助推官方频道可免费升 VIP',
+  }
+})
+
+const boostChannelSlug = computed(() => {
+  const raw = (state.boostChannel || 'ArchiveAtHome').trim()
+  return raw.replace(/^@/, '')
+})
+
+const boostChannelUrl = computed(() => `https://t.me/boost/${boostChannelSlug.value}`)
+
 function formatHistoryDownloadUrl(rawUrl?: string) {
   if (!rawUrl) return ''
   return buildArchiveVariantUrl(rawUrl, {
@@ -168,41 +204,12 @@ function formatDate(iso?: string | null) {
 
 function handleTelegramLogin() {
   authError.value = ''
-  const target = getTelegramLoginUrl('/account.html')
-  window.location.href = target
+  window.location.href = getTelegramLoginUrl('/account.html')
 }
 
-async function handleEmailSubmit() {
+function handleGoogleLogin() {
   authError.value = ''
-  authSuccess.value = ''
-  if (!email.value.trim() || !password.value) {
-    authError.value = '请填写完整的邮箱与密码'
-    return
-  }
-  if (emailMode.value === 'register' && password.value.length < 6) {
-    authError.value = '注册密码长度至少为 6 位'
-    return
-  }
-
-  submitting.value = true
-  try {
-    if (emailMode.value === 'login') {
-      await loginWithEmail(email.value, password.value)
-      authSuccess.value = '登录成功'
-    } else {
-      await registerWithEmail(email.value, password.value, nickname.value)
-      authSuccess.value = '注册成功，已自动登录'
-    }
-    password.value = ''
-  } catch (err: any) {
-    if (err?.status === 404) {
-      authError.value = '当前后端暂未开启邮箱注册/登录功能，请使用 Telegram 一键登录。'
-    } else {
-      authError.value = err?.message || '操作失败，请检查输入信息'
-    }
-  } finally {
-    submitting.value = false
-  }
+  window.location.href = getGoogleLoginUrl('/account.html')
 }
 
 async function handleApiKeyLogin() {
@@ -227,6 +234,45 @@ function applyServerBase() {
   setApiBase(serverInput.value)
   serverInput.value = state.apiBase
   authSuccess.value = `API 地址已更新为 ${state.apiBase}`
+}
+
+async function handleBindTelegram() {
+  bindingTg.value = true
+  dashboardError.value = ''
+  try {
+    const url = await startBindTelegram('/account.html')
+    window.location.href = url
+  } catch (err: any) {
+    dashboardError.value = err?.message || '发起 Telegram 绑定失败（请确认后端已更新）'
+    bindingTg.value = false
+  }
+}
+
+async function handleBindGoogle() {
+  bindingGoogle.value = true
+  dashboardError.value = ''
+  try {
+    const url = await startBindGoogle('/account.html')
+    window.location.href = url
+  } catch (err: any) {
+    dashboardError.value = err?.message || '发起 Google 绑定失败（请确认后端已配置 Google OAuth）'
+    bindingGoogle.value = false
+  }
+}
+
+async function handleRefreshBoost() {
+  refreshingBoost.value = true
+  dashboardError.value = ''
+  try {
+    const profile = await refreshBoostStatus()
+    dashboardNotice.value = profile.boosted
+      ? `🎉 检测到你正在助推官方频道（${profile.boost_count || 1} 次），VIP 5x 配额已激活！`
+      : '已刷新助推状态：暂未检测到有效频道助推（助推后请等待几秒再次点击刷新）'
+  } catch (err: any) {
+    dashboardError.value = err?.message || '刷新助推状态失败（请确认后端已配置频道助推功能）'
+  } finally {
+    refreshingBoost.value = false
+  }
 }
 
 async function copyApiKey() {
@@ -327,12 +373,22 @@ onMounted(async () => {
   loadDownloadPrefs()
   serverInput.value = state.apiBase
   try {
-    const handled = await consumeTelegramCallback()
-    if (handled) {
-      dashboardNotice.value = 'Telegram 登录成功'
+    const cb = await consumeOAuthCallback()
+    if (cb.error) {
+      if (isLoggedIn.value) {
+        dashboardError.value = cb.error
+      } else {
+        authError.value = cb.error
+      }
+    } else if (cb.loggedIn) {
+      dashboardNotice.value = '登录成功'
+    } else if (cb.bound === 'telegram') {
+      dashboardNotice.value = '🎉 Telegram 绑定成功！已自动升级为标准 7 天全额配额。'
+    } else if (cb.bound === 'google') {
+      dashboardNotice.value = '✅ Google 账号绑定 / 改绑成功！'
     }
   } catch (err: any) {
-    authError.value = err?.message || 'Telegram 回调认证失败，请重试'
+    authError.value = err?.message || '登录回调验证失败，请重试'
   }
 })
 </script>
@@ -340,13 +396,13 @@ onMounted(async () => {
 <template>
   <div>
     <div class="aah-container-narrow">
-      <!-- 未登录：认证入口 -->
+      <!-- 未登录：Telegram + Google 认证入口 -->
       <template v-if="!isLoggedIn">
         <div class="auth-hero">
           <span class="aah-badge aah-badge-indigo">账户系统</span>
           <h1 class="aah-page-title">登录 Archive-At-Home</h1>
           <p class="aah-page-desc">
-            使用 Telegram 一键登录以管理您的 API Key、查看 GP 配额并使用在线归档解析器。
+            支持 Telegram（推荐）与 Google 账号一键登录，获取专属 API Key 并使用在线归档解析器。
           </p>
         </div>
 
@@ -355,21 +411,11 @@ onMounted(async () => {
             <button
               type="button"
               class="auth-tab"
-              :class="{ active: authTab === 'telegram' }"
-              @click="authTab = 'telegram'; authError = ''"
+              :class="{ active: authTab === 'oauth' }"
+              @click="authTab = 'oauth'; authError = ''"
             >
               <Send :size="15" />
-              <span>Telegram 登录</span>
-            </button>
-            <button
-              v-if="EMAIL_AUTH_RESERVED"
-              type="button"
-              class="auth-tab"
-              :class="{ active: authTab === 'email' }"
-              @click="authTab = 'email'; authError = ''"
-            >
-              <Mail :size="15" />
-              <span>邮箱登录 / 注册</span>
+              <span>Telegram / Google 登录</span>
             </button>
             <button
               type="button"
@@ -378,7 +424,7 @@ onMounted(async () => {
               @click="authTab = 'apikey'; authError = ''"
             >
               <KeyRound :size="15" />
-              <span>API Key</span>
+              <span>API Key 登录</span>
             </button>
           </div>
 
@@ -391,93 +437,53 @@ onMounted(async () => {
             <span>{{ authSuccess }}</span>
           </div>
 
-          <!-- Tab 1: Telegram -->
-          <div v-if="authTab === 'telegram'" class="tab-panel">
-            <div class="tg-box">
-              <div class="tg-icon-wrap">
-                <Send :size="26" />
-              </div>
-              <h2>使用 Telegram 快速登录</h2>
-              <p>
-                点击下方按钮将跳转到官方认证页完成 Telegram OAuth 验证，成功后自动返回本站并同步您的账户与 API Key。
-              </p>
-              <button type="button" class="aah-btn aah-btn-telegram tg-btn" @click="handleTelegramLogin">
-                <Send :size="17" />
-                <span>前往 Telegram 登录</span>
+          <!-- Tab 1: Telegram + Google OAuth -->
+          <div v-if="authTab === 'oauth'" class="tab-panel">
+            <div class="oauth-buttons">
+              <button
+                type="button"
+                class="aah-btn aah-btn-telegram oauth-btn"
+                @click="handleTelegramLogin"
+              >
+                <Send :size="18" />
+                <span class="oauth-btn-text">
+                  <strong>使用 Telegram 登录（推荐）</strong>
+                  <small>直接享有 7 天全额配额 · 支持助推频道解锁 5x VIP</small>
+                </span>
               </button>
+
+              <button
+                type="button"
+                class="aah-btn aah-btn-secondary oauth-btn google-btn"
+                @click="handleGoogleLogin"
+              >
+                <svg class="google-svg" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                  <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                </svg>
+                <span class="oauth-btn-text">
+                  <strong>使用 Google 账号登录</strong>
+                  <small>基础 1 天配额 · 登录后绑定 Telegram 可立即升满额</small>
+                </span>
+              </button>
+            </div>
+
+            <div class="tier-preview">
+              <div class="tier-preview-title">
+                <Sparkles :size="14" class="text-amber" />
+                <span>配额档位说明</span>
+              </div>
+              <ul>
+                <li><strong>Google 基础档</strong>：容量上限 1 天（86,400 GP），无需 Telegram 即可快速体验</li>
+                <li><strong>Telegram 标准档</strong>：容量上限 7 天（604,800 GP），TG 登录或绑定 TG 即可享有</li>
+                <li><strong>频道助推 VIP 档</strong>：5 倍恢复速率 + 3,024,000 容量，助推官方 TG 频道自动解锁</li>
+              </ul>
             </div>
           </div>
 
-          <!-- Tab 2: Email (Reserved) -->
-          <form v-else-if="authTab === 'email'" class="tab-panel" @submit.prevent="handleEmailSubmit">
-            <div class="aah-alert aah-alert-indigo email-hint">
-              <Sparkles :size="16" class="shrink-icon" />
-              <span>
-                已预留邮箱注册/登录前端能力，直接对接 <code>/auth/login</code> 与 <code>/auth/register</code>。若后端暂未开启邮箱认证，请使用 Telegram 登录。
-              </span>
-            </div>
-
-            <div class="mode-switch">
-              <button
-                type="button"
-                class="mode-btn"
-                :class="{ active: emailMode === 'login' }"
-                @click="emailMode = 'login'; authError = ''"
-              >
-                邮箱登录
-              </button>
-              <button
-                type="button"
-                class="mode-btn"
-                :class="{ active: emailMode === 'register' }"
-                @click="emailMode = 'register'; authError = ''"
-              >
-                注册新账号
-              </button>
-            </div>
-
-            <div class="form-field">
-              <label>邮箱地址</label>
-              <input
-                v-model="email"
-                type="email"
-                class="aah-input"
-                placeholder="you@example.com"
-                autocomplete="email"
-                required
-              />
-            </div>
-
-            <div v-if="emailMode === 'register'" class="form-field">
-              <label>昵称（选填）</label>
-              <input
-                v-model="nickname"
-                type="text"
-                class="aah-input"
-                placeholder="显示在控制台的昵称"
-                autocomplete="nickname"
-              />
-            </div>
-
-            <div class="form-field">
-              <label>密码</label>
-              <input
-                v-model="password"
-                type="password"
-                class="aah-input"
-                :placeholder="emailMode === 'register' ? '至少 6 位密码' : '输入您的密码'"
-                :autocomplete="emailMode === 'register' ? 'new-password' : 'current-password'"
-                required
-              />
-            </div>
-
-            <button type="submit" class="aah-btn aah-btn-primary submit-btn" :disabled="submitting">
-              <Loader2 v-if="submitting" :size="16" class="spin" />
-              <span>{{ emailMode === 'login' ? '登录账户' : '注册并登录' }}</span>
-            </button>
-          </form>
-
-          <!-- Tab 3: API Key -->
+          <!-- Tab 2: API Key -->
           <form v-else class="tab-panel" @submit.prevent="handleApiKeyLogin">
             <p class="panel-desc">
               如果您已通过 Telegram Bot 或其他方式获得 API Key（以 <code>sk-</code> 开头），可直接粘贴以登录控制台。
@@ -524,14 +530,18 @@ onMounted(async () => {
         </div>
       </template>
 
-      <!-- 已登录：账户控制台 + 在线归档解析 -->
+      <!-- 已登录：账户控制台 + 绑定/助推权益 + 在线归档解析 -->
       <template v-else>
         <div class="dash-header">
           <div>
             <div class="dash-badges">
               <span class="aah-badge" :class="statusBadge.cls">{{ statusBadge.text }}</span>
-              <span class="aah-badge aah-badge-indigo">Lv.{{ state.user?.level ?? 0 }}</span>
-              <span class="aah-badge aah-badge-sky">{{ state.user?.provider || 'user' }}</span>
+              <span class="aah-badge" :class="tierBadge.cls">
+                <Crown v-if="effectiveTierLevel >= 1" :size="12" />
+                <span>{{ tierBadge.text }}</span>
+              </span>
+              <span v-if="state.user?.telegram_id" class="aah-badge aah-badge-sky">Telegram 已绑定</span>
+              <span v-if="state.user?.google_id" class="aah-badge">Google 已绑定</span>
             </div>
             <h1 class="aah-page-title">
               {{ state.user?.nickname || 'Archive-At-Home 用户' }}
@@ -589,7 +599,7 @@ onMounted(async () => {
               </button>
             </div>
             <div class="balance-num aah-mono">{{ state.balance ?? 0 }}</div>
-            <div class="stat-foot">令牌桶会按用户等级自动恢复</div>
+            <div class="stat-foot">{{ tierBadge.quotaDesc }}</div>
           </div>
 
           <div class="aah-card stat-card">
@@ -615,6 +625,123 @@ onMounted(async () => {
             </div>
           </div>
         </div>
+
+        <!-- 账号绑定与频道助推权益 -->
+        <section class="aah-card perks-card">
+          <div class="card-header">
+            <div>
+              <h2>账号绑定与配额升级权益</h2>
+              <p>以 Telegram 为主身份体系：绑定 Telegram 享 7 天满额容量，助推官方频道更可免费解锁 5x VIP。</p>
+            </div>
+          </div>
+
+          <div class="perks-grid">
+            <!-- Telegram / Google 绑定卡 -->
+            <div class="perk-box">
+              <div class="perk-top">
+                <span class="perk-title">账号互联（Telegram / Google）</span>
+                <span
+                  class="aah-badge"
+                  :class="state.user?.telegram_id ? 'aah-badge-emerald' : 'aah-badge-amber'"
+                >
+                  {{ state.user?.telegram_id ? '已享标准配额' : '未绑定 TG' }}
+                </span>
+              </div>
+
+              <template v-if="!state.user?.telegram_id">
+                <p class="perk-desc">
+                  当前为纯 Google 基础账号（容量上限为 1 天）。绑定一个未注册的 Telegram 账号后立即升级为 7 天标准全额容量；若你的 Telegram 已注册过，请直接退出并用 Telegram 登录。
+                </p>
+                <div class="perk-actions">
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-telegram"
+                    :disabled="bindingTg"
+                    @click="handleBindTelegram"
+                  >
+                    <Loader2 v-if="bindingTg" :size="15" class="spin" />
+                    <Send v-else :size="15" />
+                    <span>绑定 Telegram 升级满额</span>
+                  </button>
+                </div>
+              </template>
+
+              <template v-else>
+                <p class="perk-desc">
+                  已绑定 Telegram（ID: <code class="aah-mono">{{ state.user.telegram_id }}</code>）。
+                  <template v-if="state.user.google_id">
+                    当前也已关联 Google 账号，你可以随时无条件改绑为其他 Google 账号。
+                  </template>
+                  <template v-else>
+                    你也可以绑定一个 Google 账号，方便在没有 Telegram 的环境下快速登录同一账号。
+                  </template>
+                </p>
+                <div class="perk-actions">
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-secondary"
+                    :disabled="bindingGoogle"
+                    @click="handleBindGoogle"
+                  >
+                    <Loader2 v-if="bindingGoogle" :size="15" class="spin" />
+                    <span>{{ state.user.google_id ? '改绑 Google 账号' : '绑定 Google 账号' }}</span>
+                  </button>
+                </div>
+              </template>
+            </div>
+
+            <!-- 频道助推 VIP 卡 -->
+            <div class="perk-box perk-box-boost">
+              <div class="perk-top">
+                <span class="perk-title">
+                  <Rocket :size="15" class="text-amber" />
+                  <span>助推官方 Telegram 频道</span>
+                </span>
+                <span
+                  class="aah-badge"
+                  :class="state.boosted ? 'aah-badge-amber' : ''"
+                >
+                  {{ state.boosted ? `已助推 (${state.boostCount || 1}) · VIP 生效` : '可免费解锁 5x VIP' }}
+                </span>
+              </div>
+
+              <p class="perk-desc">
+                <template v-if="!state.user?.telegram_id">
+                  绑定 Telegram 账号后，为官方频道 <code>@{{ boostChannelSlug }}</code> 送出助推（Boost），即可自动解锁 <strong>5 倍令牌恢复速率与 3,024,000 上限</strong>。
+                </template>
+                <template v-else-if="state.boosted">
+                  感谢支持！系统已检测到你正在助推 <code>@{{ boostChannelSlug }}</code>，当前账户自动享有 VIP 5x 恢复速率与容量上限。
+                </template>
+                <template v-else>
+                  如果你拥有 Telegram Premium，前往为官方频道 <code>@{{ boostChannelSlug }}</code> 助推后点击右侧刷新，即可立即解锁 <strong>5x VIP 配额</strong>（取消助推后自动恢复标准档）。
+                </template>
+              </p>
+
+              <div class="perk-actions">
+                <a
+                  :href="boostChannelUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="aah-btn aah-btn-primary"
+                >
+                  <Rocket :size="15" />
+                  <span>前往助推 @{{ boostChannelSlug }}</span>
+                  <ExternalLink :size="14" />
+                </a>
+                <button
+                  v-if="state.user?.telegram_id"
+                  type="button"
+                  class="aah-btn aah-btn-secondary"
+                  :disabled="refreshingBoost"
+                  @click="handleRefreshBoost"
+                >
+                  <RefreshCw :size="15" :class="{ spin: refreshingBoost }" />
+                  <span>刷新助推状态</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <!-- API Key 管理 -->
         <section class="aah-card key-card">
@@ -802,7 +929,6 @@ onMounted(async () => {
               <span class="result-time aah-mono">{{ parseResult.gid }}/{{ parseResult.token }}</span>
             </div>
 
-            <!-- 画质与标题语言切换（无需重新消耗 GP，实时修改 H@H 参数位） -->
             <div v-if="isHathArchiveUrl(parseResult.archive_url)" class="variant-controls">
               <div class="variant-group">
                 <span class="variant-label">归档画质</span>
@@ -918,14 +1044,14 @@ onMounted(async () => {
 }
 
 .auth-card {
-  max-width: 520px;
+  max-width: 540px;
   margin: 0 auto;
   padding: 24px;
 }
 
 .auth-tabs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
   padding: 5px;
   border-radius: 14px;
@@ -975,69 +1101,76 @@ onMounted(async () => {
   gap: 16px;
 }
 
-.tg-box {
-  text-align: center;
-  padding: 16px 8px 8px;
-}
-
-.tg-icon-wrap {
-  width: 58px;
-  height: 58px;
-  margin: 0 auto 16px;
-  border-radius: 18px;
+.oauth-buttons {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(14, 165, 233, 0.16);
-  border: 1px solid rgba(56, 189, 248, 0.32);
-  color: #38bdf8;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.tg-box h2 {
-  font-size: 19px;
-  font-weight: 700;
-  margin: 0 0 8px;
-  color: #f8fafc;
-}
-
-.tg-box p {
-  font-size: 14px;
-  line-height: 1.65;
-  color: #94a3b8;
-  margin: 0 0 22px;
-}
-
-.tg-btn {
+.oauth-btn {
   width: 100%;
-  padding: 13px 20px;
+  justify-content: flex-start;
+  padding: 14px 18px;
+  gap: 14px;
+  text-align: left;
+  white-space: normal;
+}
+
+.oauth-btn-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.oauth-btn-text strong {
   font-size: 15px;
+  line-height: 1.25;
 }
 
-.email-hint {
-  font-size: 13px;
+.oauth-btn-text small {
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.82;
 }
 
-.mode-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+.google-btn {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.26);
 }
 
-.mode-btn {
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.5);
+.google-svg {
+  flex-shrink: 0;
+}
+
+.tier-preview {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(2, 6, 23, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 12.5px;
   color: #94a3b8;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
 }
 
-.mode-btn.active {
-  border-color: rgba(129, 140, 248, 0.5);
-  background: rgba(99, 102, 241, 0.16);
-  color: #f8fafc;
+.tier-preview-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-bottom: 8px;
+}
+
+.tier-preview ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.55;
+}
+
+.tier-preview strong {
+  color: #e2e8f0;
 }
 
 .form-field {
@@ -1155,6 +1288,10 @@ onMounted(async () => {
   color: #818cf8;
 }
 
+.text-amber {
+  color: #fbbf24;
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1183,7 +1320,7 @@ onMounted(async () => {
 
 .stat-foot {
   font-size: 12px;
-  color: #64748b;
+  color: #94a3b8;
 }
 
 .meta-rows {
@@ -1212,6 +1349,7 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
+.perks-card,
 .key-card,
 .parser-card {
   padding: 24px;
@@ -1233,6 +1371,64 @@ onMounted(async () => {
   font-size: 14px;
   color: #94a3b8;
   margin: 0;
+}
+
+.perks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.perk-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 14px;
+  background: rgba(2, 6, 23, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.perk-box-boost {
+  border-color: rgba(245, 158, 11, 0.28);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.08), transparent 60%),
+    rgba(2, 6, 23, 0.56);
+}
+
+.perk-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.perk-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.perk-desc {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #94a3b8;
+  margin: 0;
+}
+
+.perk-desc strong {
+  color: #fde68a;
+}
+
+.perk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .key-bar {

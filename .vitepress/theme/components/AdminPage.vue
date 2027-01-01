@@ -184,7 +184,7 @@ async function handleUpdateLevel() {
   adminError.value = ''
   adminNotice.value = ''
   try {
-    const lvl = Math.max(0, Number(editLevel.value) || 0)
+    const lvl = Math.max(-1, Number(editLevel.value) || 0)
     const res = await adminSetUserLevel(targetProfile.value.user.id, lvl)
     const refreshed = await adminGetUser(targetProfile.value.user.id)
     targetProfile.value = refreshed
@@ -490,12 +490,12 @@ watch(isSiteAdmin, async (allowed) => {
               </div>
 
               <div class="control-box">
-                <label>用户等级（0=普通，1+=高级）</label>
+                <label>用户等级（-1=Google基础，0=标准，1+=VIP）</label>
                 <div class="control-row">
                   <input
                     v-model.number="editLevel"
                     type="number"
-                    min="0"
+                    min="-1"
                     max="99"
                     class="aah-input aah-mono"
                   />

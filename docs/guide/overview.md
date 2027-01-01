@@ -17,9 +17,12 @@ Archive-at-Home 是一个 e-hentai 归档链接解析平台。
 
 ### 普通用户
 
-1. 注册账号并获取 API Key。
-2. 使用 API 发起解析请求。
-3. 根据返回结果处理归档链接。
+1. 在 [账户控制台](/account) 使用 **Telegram（推荐）** 或 **Google** 一键登录获取 API Key。
+2. 账号配额分为三档：
+   - **Google 基础档 (`Lv.-1`)**：1 天令牌容量上限（`86,400`），绑定 Telegram 后自动升级为标准档。
+   - **Telegram 标准档 (`Lv.0`)**：7 天令牌容量上限（`604,800`），Telegram 登录或已绑定 TG 的账号享有（以 TG 为主身份，登录后可无条件绑定/改绑 Google）。
+   - **频道助推 VIP 档 (`Lv.1+`)**：5 倍恢复速率与 `3,024,000` 容量上限，为官方 Telegram 频道送出助推（Boost）即可自动解锁。
+3. 通过网页在线解析器、Telegram Bot 或 API 发起解析请求并下载归档。
 
 完整接口说明见 [Server 文档](/docs/api/server)。
 
