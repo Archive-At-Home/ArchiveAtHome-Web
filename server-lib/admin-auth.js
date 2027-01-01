@@ -201,7 +201,8 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
   const privilegedEnvLower = parseIdSet(env?.PRIVILEGED_TG_IDS, true)
 
   let role = 'user'
-  if ((tgId && adminTgIds.has(tgId)) || (email && adminEmails.has(email))) {
+  const isRootTgAdmin = Boolean(tgId && adminTgIds.has(tgId))
+  if (isRootTgAdmin || (email && adminEmails.has(email))) {
     role = 'admin'
   } else {
     const candidates = [tgId, userId, email].filter(Boolean)
@@ -221,6 +222,7 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
   const identity = {
     role,
     isAdmin: role === 'admin',
+    isRootTgAdmin,
     isPrivileged: role === 'privileged',
     tgId,
     userId,

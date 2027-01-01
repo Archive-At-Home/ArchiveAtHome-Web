@@ -49,6 +49,7 @@ const {
   state,
   isLoggedIn,
   isSiteAdmin,
+  isRootTgAdmin,
   isPrivilegedUser,
   canViewMonitor,
   initAuthFromStorage,
@@ -1757,7 +1758,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                 />
               </div>
 
-              <div class="controls-grid">
+              <div v-if="isRootTgAdmin" class="controls-grid">
                 <div class="form-field">
                   <label>节点主 TG ID 或 @用户名（选填，填写后自动绑定并提权）</label>
                   <input
@@ -1778,7 +1779,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                 </div>
               </div>
 
-              <div v-if="signOwnerTgId.trim()" class="checkbox-row">
+              <div v-if="isRootTgAdmin && signOwnerTgId.trim()" class="checkbox-row">
                 <label class="check-item">
                   <input v-model="signAutoPrivilege" type="checkbox" />
                   <span>自动授予该用户官网特权成员身份（实时生效，不降级管理员）</span>
@@ -1883,10 +1884,10 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
               <span class="aah-badge">{{ nodeBindings.length }} 台已绑定</span>
             </div>
             <p class="section-desc">
-              支持给已有老节点（例如 <code>node-ddvd233</code>）不换密钥直接补绑 TG ID 并自动授予特权成员；也可在 Bot 内对任意用户回复 <code>/issue</code> 一键签发并同步私发。
+              支持给已有老节点（例如 <code>node-ddvd233</code>）不换密钥直接补绑 TG ID 并自动授予特权成员；为防越权接管节点，<b>新增绑定与解绑严格仅限 Cloudflare 环境变量 <code>ADMIN_TG_IDS</code> 中的超级管理员</b>。
             </p>
 
-            <form class="eco-form" @submit.prevent="handleQuickBindNode">
+            <form v-if="isRootTgAdmin" class="eco-form" @submit.prevent="handleQuickBindNode">
               <div class="controls-grid">
                 <div class="form-field">
                   <label>已有节点 ID</label>
@@ -1935,7 +1936,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                 </div>
                 <div class="mail-item-badges">
                   <button
-                    v-if="b.delivery_status === 'pending'"
+                    v-if="isRootTgAdmin && b.delivery_status === 'pending'"
                     type="button"
                     class="aah-btn aah-btn-secondary btn-sm"
                     @click="copyValue('claim-' + b.node_id, 'https://t.me/ArchiveAtHome_Loginbot?start=claim_node')"
@@ -1945,6 +1946,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                     <span>{{ copiedTag === 'claim-' + b.node_id ? '已复制' : '领取链接' }}</span>
                   </button>
                   <button
+                    v-if="isRootTgAdmin"
                     type="button"
                     class="aah-btn aah-btn-secondary btn-sm"
                     title="仅解绑节点，保留对方权限"
@@ -1953,6 +1955,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                     解绑
                   </button>
                   <button
+                    v-if="isRootTgAdmin"
                     type="button"
                     class="aah-btn aah-btn-danger btn-sm"
                     title="解绑并收回特权成员身份（若名下无其他节点）"

@@ -66,6 +66,7 @@ interface AuthState {
   loading: boolean
   initialized: boolean
   serverIsAdmin: boolean | null
+  serverIsRootTgAdmin: boolean | null
   serverIsPrivileged: boolean | null
   serverRole: 'admin' | 'privileged' | 'user' | null
   serverHasAdminToken: boolean | null
@@ -88,6 +89,7 @@ const state = reactive<AuthState>({
   loading: false,
   initialized: false,
   serverIsAdmin: null,
+  serverIsRootTgAdmin: null,
   serverIsPrivileged: null,
   serverRole: null,
   serverHasAdminToken: null,
@@ -181,6 +183,7 @@ export async function checkAdminSession(): Promise<void> {
     }
     const data = await res.json()
     state.serverIsAdmin = Boolean(data?.isAdmin)
+    state.serverIsRootTgAdmin = Boolean(data?.isRootTgAdmin)
     state.serverIsPrivileged = Boolean(data?.isPrivileged)
     state.serverRole =
       data?.role === 'admin' || data?.role === 'privileged'
@@ -1090,6 +1093,9 @@ export async function adminDeletePartnerBot(clientId: string): Promise<{ ok: boo
 export function useAuthStore() {
   const isLoggedIn = computed(() => Boolean(state.user && state.apiKey))
   const isSiteAdmin = computed(() => Boolean(isLoggedIn.value && state.serverIsAdmin === true))
+  const isRootTgAdmin = computed(() =>
+    Boolean(isLoggedIn.value && state.serverIsRootTgAdmin === true)
+  )
   const isPrivilegedUser = computed(() =>
     Boolean(isLoggedIn.value && !isSiteAdmin.value && state.serverIsPrivileged === true)
   )
@@ -1098,6 +1104,7 @@ export function useAuthStore() {
     state,
     isLoggedIn,
     isSiteAdmin,
+    isRootTgAdmin,
     isPrivilegedUser,
     canViewMonitor,
     initAuthFromStorage,

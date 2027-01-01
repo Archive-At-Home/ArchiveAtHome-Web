@@ -12,6 +12,7 @@ export async function onRequestGet(context) {
       JSON.stringify({
         role: 'admin',
         isAdmin: true,
+        isRootTgAdmin: Boolean(auth.isRootTgAdmin),
         isPrivileged: false,
         canViewStats: true,
         canViewNodes: true,

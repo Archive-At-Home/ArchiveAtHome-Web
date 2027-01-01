@@ -123,7 +123,7 @@ export async function onRequestGet(context) {
   )
 }
 
-// POST /api/admin/nodes -> 绑定节点到 TG ID、自动生成可用 node_id、自动提权特权成员、可选挂起待 @ArchiveAtHome_Loginbot 自动投递
+// POST /api/admin/nodes -> 严格仅限 Cloudflare 环境变量 ADMIN_TG_IDS 中的超级管理员执行节点绑定/自动生成ID/提权
 export async function onRequestPost(context) {
   const { request, env } = context
   const auth = await verifyAdminByApiKey(request, env)
@@ -132,6 +132,14 @@ export async function onRequestPost(context) {
       status: auth.status,
       headers: JSON_HEADERS,
     })
+  }
+  if (!auth.isRootTgAdmin) {
+    return new Response(
+      JSON.stringify({
+        error: '仅限 Cloudflare 环境变量 ADMIN_TG_IDS 中的超级管理员执行节点绑定操作',
+      }),
+      { status: 403, headers: JSON_HEADERS }
+    )
   }
 
   const db = getSharedDb(env)
@@ -296,7 +304,7 @@ export async function onRequestPost(context) {
   )
 }
 
-// DELETE /api/admin/nodes?node_id=...&revoke_privilege=1 -> 解绑节点并可选回收特权成员
+// DELETE /api/admin/nodes?node_id=...&revoke_privilege=1 -> 严格仅限 CF ADMIN_TG_IDS 超级管理员解绑节点
 export async function onRequestDelete(context) {
   const { request, env } = context
   const auth = await verifyAdminByApiKey(request, env)
@@ -305,6 +313,14 @@ export async function onRequestDelete(context) {
       status: auth.status,
       headers: JSON_HEADERS,
     })
+  }
+  if (!auth.isRootTgAdmin) {
+    return new Response(
+      JSON.stringify({
+        error: '仅限 Cloudflare 环境变量 ADMIN_TG_IDS 中的超级管理员执行节点解绑操作',
+      }),
+      { status: 403, headers: JSON_HEADERS }
+    )
   }
 
   const db = getSharedDb(env)
