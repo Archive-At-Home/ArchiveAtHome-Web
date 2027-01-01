@@ -37,8 +37,9 @@ npm run dev
 
 | 变量名 | 类型 | 示例值 | 说明 |
 |---|---|---|---|
-| `ADMIN_TG_IDS` | 普通文本（无需加密） | `123456789` | 管理员 Telegram ID 白名单，多人用英文逗号分隔，拥有全部后台与统计权限 |
-| `PRIVILEGED_TG_IDS` | 普通文本（可选） | `111111,222222` | 特权用户白名单（支持 TG ID 或用户 ID，英文逗号分隔），仅可查看 `/stats` 点击统计与 `/admin` 在线节点状态，其他管理功能均不可用 |
+| `ADMIN_TG_IDS` | 普通文本（无需加密） | `123456789` | 超级管理员 Telegram ID 兜底白名单（不可通过网页/Bot 删除） |
+| `ADMIN_EMAILS` | 普通文本（可选，防 TG 失联） | `you@gmail.com` | 超级管理员 Google/邮箱兜底白名单，TG 异常时仍可用 Google 登录进后台 |
+| `PRIVILEGED_TG_IDS` | 普通文本（可选） | `111111,222222` | 特权用户白名单（支持 TG ID / 邮箱 / 用户 ID；也可直接在后台「生态与权限」或管理 Bot 中热增删） |
 | `ADMIN_TOKEN` | 加密 Secret（推荐） | `后端的管理员 Token` | 填入后，白名单管理员 TG 登录即可免密直进 `/admin` 看节点和管用户 |
 | `NODE_PRIVATE_KEY` | 加密 Secret（可选） | `Go 64 字节 ED25519 私钥 Base64` | 填入后可在 `/admin` 一键服务端签发工作节点签名（未填也可浏览器离线签发） |
 | `ADMIN_WEBMAIL_URL` | 普通文本（可选） | `https://mail.zoho.com` | `/admin` 邮件收发面板里的快捷收件箱链接 |

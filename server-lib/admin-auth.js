@@ -5,29 +5,123 @@ export const JSON_HEADERS = {
   'Cache-Control': 'no-store',
 }
 
-// 轻量内存缓存，减少重复校验 /api/v1/me 的延迟
-const adminAuthCache = new Map()
-const CACHE_TTL_MS = 60 * 1000
+// 仅缓存 /api/v1/me 用户资料 60 秒；角色判定实时读环境变量 + 共享 D1 site_roles，确保 Bot/网页改完 1 秒生效
+const profileCache = new Map()
+const PROFILE_CACHE_TTL_MS = 60 * 1000
+
+let rolesSchemaReady = false
 
 export function getApiBase(env) {
   return String(env?.AAH_API_BASE || DEFAULT_API_BASE).trim().replace(/\/+$/, '')
 }
 
-export function parseIdSet(raw) {
+export function getSharedDb(env) {
+  return env?.ANALYTICS_DB || env?.MAIL_DB || null
+}
+
+export function parseIdSet(raw, lowercase = false) {
   if (!raw || typeof raw !== 'string') return new Set()
   const list = raw
     .split(/[\s,;]+/)
-    .map((s) => s.trim())
+    .map((s) => (lowercase ? s.trim().toLowerCase() : s.trim()))
     .filter(Boolean)
   return new Set(list)
 }
 
 export function getAllowedAdminTgIds(env) {
-  return parseIdSet(env?.ADMIN_TG_IDS)
+  return parseIdSet(env?.ADMIN_TG_IDS, false)
+}
+
+export function getAllowedAdminEmails(env) {
+  return parseIdSet(env?.ADMIN_EMAILS, true)
 }
 
 export function getAllowedPrivilegedIds(env) {
-  return parseIdSet(env?.PRIVILEGED_TG_IDS)
+  return parseIdSet(env?.PRIVILEGED_TG_IDS, false)
+}
+
+export async function ensureManagementSchema(db) {
+  if (!db || rolesSchemaReady) return
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS site_roles (
+        identifier TEXT PRIMARY KEY,
+        role TEXT NOT NULL,
+        note TEXT,
+        updated_by TEXT,
+        updated_at INTEGER NOT NULL
+      )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS sponsors (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        tg_id TEXT,
+        level INTEGER NOT NULL DEFAULT 1,
+        expires_at INTEGER,
+        status TEXT NOT NULL DEFAULT 'active',
+        note TEXT,
+        granted_by TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_sponsors_active_exp ON sponsors (status, expires_at)`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_sponsors_user ON sponsors (user_id)`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS redeem_codes (
+        code TEXT PRIMARY KEY,
+        level INTEGER NOT NULL DEFAULT 1,
+        duration_days INTEGER NOT NULL DEFAULT 30,
+        max_uses INTEGER NOT NULL DEFAULT 1,
+        used_count INTEGER NOT NULL DEFAULT 0,
+        note TEXT,
+        created_by TEXT,
+        created_at INTEGER NOT NULL
+      )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS partner_bots (
+        client_id TEXT PRIMARY KEY,
+        bot_username TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        client_secret TEXT NOT NULL,
+        tier TEXT NOT NULL DEFAULT 'verified',
+        gp_multiplier REAL NOT NULL DEFAULT 1.0,
+        quota_multiplier REAL NOT NULL DEFAULT 2.0,
+        prefer_node_id TEXT,
+        allow_preview_check INTEGER NOT NULL DEFAULT 1,
+        allow_oauth_handoff INTEGER NOT NULL DEFAULT 1,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        note TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`
+    ),
+  ])
+  rolesSchemaReady = true
+}
+
+async function resolveD1Role(db, candidates) {
+  if (!db || !candidates.length) return null
+  try {
+    await ensureManagementSchema(db)
+    const placeholders = candidates.map(() => '?').join(', ')
+    const res = await db
+      .prepare(`SELECT role FROM site_roles WHERE identifier IN (${placeholders})`)
+      .bind(...candidates)
+      .all()
+    const roles = (res.results || []).map((r) => r.role)
+    if (roles.includes('admin')) return 'admin'
+    if (roles.includes('privileged')) return 'privileged'
+    return null
+  } catch {
+    return null
+  }
 }
 
 export async function verifyAccessByApiKey(request, env, options = {}) {
@@ -42,14 +136,10 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
     return { ok: false, status: 401, role: 'guest', isAdmin: false, isPrivileged: false, error: '缺少认证凭据' }
   }
 
-  const adminIds = getAllowedAdminTgIds(env)
-  const privilegedIds = getAllowedPrivilegedIds(env)
-  const cacheKey = `${token}|a:${Array.from(adminIds).sort().join(',')}|p:${Array.from(privilegedIds).sort().join(',')}`
-  const cached = adminAuthCache.get(cacheKey)
-
-  let baseIdentity = null
+  let profile = null
+  const cached = profileCache.get(token)
   if (cached && cached.exp > Date.now()) {
-    baseIdentity = cached.result
+    profile = cached.profile
   } else {
     const apiBase = getApiBase(env)
     try {
@@ -57,42 +147,65 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}` },
       })
-
       if (!meRes.ok) {
         return { ok: false, status: 401, role: 'guest', isAdmin: false, isPrivileged: false, error: '用户登录状态已失效，请重新登录' }
       }
-
-      const profile = await meRes.json()
-      const tgId = profile?.user?.telegram_id != null ? String(profile.user.telegram_id) : ''
-      const userId = profile?.user?.id != null ? String(profile.user.id) : ''
-
-      if (tgId && adminIds.has(tgId)) {
-        baseIdentity = { role: 'admin', isAdmin: true, isPrivileged: false, tgId, userId, user: profile.user }
-        adminAuthCache.set(cacheKey, { exp: Date.now() + CACHE_TTL_MS, result: baseIdentity })
-      } else if ((tgId && privilegedIds.has(tgId)) || (userId && privilegedIds.has(userId))) {
-        baseIdentity = { role: 'privileged', isAdmin: false, isPrivileged: true, tgId, userId, user: profile.user }
-        adminAuthCache.set(cacheKey, { exp: Date.now() + CACHE_TTL_MS, result: baseIdentity })
-      } else {
-        baseIdentity = { role: 'user', isAdmin: false, isPrivileged: false, tgId, userId, user: profile.user }
-        adminAuthCache.set(cacheKey, { exp: Date.now() + 15000, result: baseIdentity })
-      }
+      profile = await meRes.json()
+      profileCache.set(token, { exp: Date.now() + PROFILE_CACHE_TTL_MS, profile })
     } catch {
       return { ok: false, status: 502, role: 'guest', isAdmin: false, isPrivileged: false, error: '无法连接主站后端校验账号身份' }
     }
   }
 
-  if (baseIdentity.role === 'admin') {
-    return { ok: true, status: 200, ...baseIdentity }
+  const tgId = profile?.user?.telegram_id != null ? String(profile.user.telegram_id) : ''
+  const userId = profile?.user?.id != null ? String(profile.user.id) : ''
+  const email = profile?.user?.email ? String(profile.user.email).trim().toLowerCase() : ''
+
+  const adminTgIds = getAllowedAdminTgIds(env)
+  const adminEmails = getAllowedAdminEmails(env)
+  const privilegedEnvIds = getAllowedPrivilegedIds(env)
+  const privilegedEnvLower = parseIdSet(env?.PRIVILEGED_TG_IDS, true)
+
+  let role = 'user'
+  if ((tgId && adminTgIds.has(tgId)) || (email && adminEmails.has(email))) {
+    role = 'admin'
+  } else {
+    const candidates = [tgId, userId, email].filter(Boolean)
+    const dbRole = await resolveD1Role(getSharedDb(env), candidates)
+    if (dbRole === 'admin') {
+      role = 'admin'
+    } else if (
+      dbRole === 'privileged' ||
+      (tgId && privilegedEnvIds.has(tgId)) ||
+      (userId && privilegedEnvIds.has(userId)) ||
+      (email && privilegedEnvLower.has(email))
+    ) {
+      role = 'privileged'
+    }
   }
 
-  if (baseIdentity.role === 'privileged') {
+  const identity = {
+    role,
+    isAdmin: role === 'admin',
+    isPrivileged: role === 'privileged',
+    tgId,
+    userId,
+    email,
+    user: profile?.user,
+  }
+
+  if (role === 'admin') {
+    return { ok: true, status: 200, ...identity }
+  }
+
+  if (role === 'privileged') {
     if (allowPrivileged) {
-      return { ok: true, status: 200, ...baseIdentity }
+      return { ok: true, status: 200, ...identity }
     }
     return {
       ok: false,
       status: 403,
-      ...baseIdentity,
+      ...identity,
       error: '当前账号为特权用户，仅限访问访客统计与在线节点状态，无法执行此管理操作',
     }
   }
@@ -100,7 +213,7 @@ export async function verifyAccessByApiKey(request, env, options = {}) {
   return {
     ok: false,
     status: 403,
-    ...baseIdentity,
+    ...identity,
     error: allowPrivileged ? '当前账号不在管理员或特权用户白名单中' : '当前账号不在管理员白名单中',
   }
 }

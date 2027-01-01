@@ -682,6 +682,197 @@ export async function adminDeleteMail(id: string): Promise<{ ok: boolean }> {
   )
 }
 
+export interface SiteRoleItem {
+  identifier: string
+  role: 'admin' | 'privileged'
+  note: string | null
+  updated_by: string | null
+  updated_at: number
+}
+
+export interface SponsorItem {
+  id: string
+  user_id: string
+  tg_id: string | null
+  level: number
+  expires_at: number | null
+  status: string
+  note: string | null
+  granted_by: string | null
+  created_at: number
+  updated_at: number
+}
+
+export interface RedeemCodeItem {
+  code: string
+  level: number
+  duration_days: number
+  max_uses: number
+  used_count: number
+  note: string | null
+  created_by: string | null
+  created_at: number
+}
+
+export interface PartnerBotItem {
+  client_id: string
+  bot_username: string
+  display_name: string
+  client_secret: string
+  tier: string
+  gp_multiplier: number
+  quota_multiplier: number
+  prefer_node_id: string | null
+  allow_preview_check: number
+  allow_oauth_handoff: number
+  enabled: number
+  note: string | null
+  created_at: number
+  updated_at: number
+}
+
+export async function adminGetRoles(): Promise<{
+  db_enabled: boolean
+  root_admin_tg_ids: string[]
+  root_admin_emails: string[]
+  env_privileged_ids: string[]
+  roles: SiteRoleItem[]
+}> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson('/api/admin/roles', { method: 'GET' }, state.apiKey)
+}
+
+export async function adminSaveRole(payload: {
+  identifier: string
+  role: 'admin' | 'privileged'
+  note?: string
+}): Promise<{ ok: boolean; item: SiteRoleItem }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    '/api/admin/roles',
+    { method: 'POST', body: JSON.stringify(payload) },
+    state.apiKey
+  )
+}
+
+export async function adminDeleteRole(identifier: string): Promise<{ ok: boolean }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    `/api/admin/roles?identifier=${encodeURIComponent(identifier)}`,
+    { method: 'DELETE' },
+    state.apiKey
+  )
+}
+
+export async function adminGetSponsors(): Promise<{
+  db_enabled: boolean
+  sponsors: SponsorItem[]
+  redeem_codes: RedeemCodeItem[]
+}> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson('/api/admin/sponsors', { method: 'GET' }, state.apiKey)
+}
+
+export async function adminGrantSponsor(payload: {
+  user_id: string
+  level: number
+  duration_days: number
+  note?: string
+}): Promise<{ ok: boolean; sponsor: SponsorItem }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    '/api/admin/sponsors',
+    { method: 'POST', body: JSON.stringify({ action: 'grant', ...payload }) },
+    state.apiKey
+  )
+}
+
+export async function adminGenRedeemCode(payload: {
+  level: number
+  duration_days: number
+  max_uses: number
+  note?: string
+}): Promise<{ ok: boolean; redeem_code: RedeemCodeItem }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    '/api/admin/sponsors',
+    { method: 'POST', body: JSON.stringify({ action: 'gencode', ...payload }) },
+    state.apiKey
+  )
+}
+
+export async function adminSweepSponsors(): Promise<{
+  ok: boolean
+  checked: number
+  downgraded: number
+  errors: string[]
+}> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    '/api/admin/sponsors',
+    { method: 'POST', body: JSON.stringify({ action: 'sweep' }) },
+    state.apiKey
+  )
+}
+
+export async function adminRevokeSponsor(id: string): Promise<{ ok: boolean; warning?: string | null }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    `/api/admin/sponsors?id=${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+    state.apiKey
+  )
+}
+
+export async function adminDeleteRedeemCode(code: string): Promise<{ ok: boolean }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    `/api/admin/sponsors?code=${encodeURIComponent(code)}`,
+    { method: 'DELETE' },
+    state.apiKey
+  )
+}
+
+export async function adminGetPartnerBots(): Promise<{
+  db_enabled: boolean
+  bots: PartnerBotItem[]
+  backend_json: string
+}> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson('/api/admin/partner-bots', { method: 'GET' }, state.apiKey)
+}
+
+export async function adminSavePartnerBot(payload: {
+  client_id: string
+  bot_username: string
+  display_name?: string
+  tier?: 'verified' | 'partner'
+  gp_multiplier: number
+  quota_multiplier: number
+  prefer_node_id?: string
+  allow_preview_check?: boolean
+  allow_oauth_handoff?: boolean
+  enabled?: boolean
+  rotate_secret?: boolean
+  note?: string
+}): Promise<{ ok: boolean; bot: PartnerBotItem }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    '/api/admin/partner-bots',
+    { method: 'POST', body: JSON.stringify(payload) },
+    state.apiKey
+  )
+}
+
+export async function adminDeletePartnerBot(clientId: string): Promise<{ ok: boolean }> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson(
+    `/api/admin/partner-bots?client_id=${encodeURIComponent(clientId)}`,
+    { method: 'DELETE' },
+    state.apiKey
+  )
+}
+
 export function useAuthStore() {
   const isLoggedIn = computed(() => Boolean(state.user && state.apiKey))
   const isSiteAdmin = computed(() => Boolean(isLoggedIn.value && state.serverIsAdmin === true))
@@ -724,5 +915,17 @@ export function useAuthStore() {
     adminGetMailConfig,
     adminSendMail,
     adminDeleteMail,
+    adminGetRoles,
+    adminSaveRole,
+    adminDeleteRole,
+    adminGetSponsors,
+    adminGrantSponsor,
+    adminGenRedeemCode,
+    adminSweepSponsors,
+    adminRevokeSponsor,
+    adminDeleteRedeemCode,
+    adminGetPartnerBots,
+    adminSavePartnerBot,
+    adminDeletePartnerBot,
   }
 }

@@ -32,7 +32,7 @@ onMounted(() => {
         <User :size="13" />
       </span>
       <span class="nav-name">{{ state.user?.nickname || state.user?.id }}</span>
-      <span v-if="state.balance !== null" class="nav-gp">{{ state.balance }} GP</span>
+      <span v-if="state.balance !== null" class="nav-gp">{{ Number(state.balance).toLocaleString('en-US') }} GP</span>
     </a>
     <a v-else href="/account" class="nav-auth-pill" title="登录 Archive-At-Home">
       <LogIn :size="14" />

@@ -599,7 +599,7 @@ onMounted(async () => {
                 <RefreshCw :size="15" :class="{ spin: refreshingBalance }" />
               </button>
             </div>
-            <div class="balance-num aah-mono">{{ state.balance ?? 0 }}</div>
+            <div class="balance-num aah-mono">{{ Number(state.balance ?? 0).toLocaleString('en-US') }}</div>
             <div class="stat-foot">{{ tierBadge.quotaDesc }}</div>
           </div>
 

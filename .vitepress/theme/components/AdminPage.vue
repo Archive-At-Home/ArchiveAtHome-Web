@@ -36,6 +36,10 @@ import {
   type AdminHealthResponse,
   type MailMessageRecord,
   type NodeSignResult,
+  type PartnerBotItem,
+  type RedeemCodeItem,
+  type SiteRoleItem,
+  type SponsorItem,
   type UserProfile,
   useAuthStore,
 } from '../lib/api'
@@ -57,10 +61,61 @@ const {
   adminGetMailConfig,
   adminSendMail,
   adminDeleteMail,
+  adminGetRoles,
+  adminSaveRole,
+  adminDeleteRole,
+  adminGetSponsors,
+  adminGrantSponsor,
+  adminGenRedeemCode,
+  adminSweepSponsors,
+  adminRevokeSponsor,
+  adminDeleteRedeemCode,
+  adminGetPartnerBots,
+  adminSavePartnerBot,
+  adminDeletePartnerBot,
 } = useAuthStore()
 
 // Workspace active tab
-const activeTab = ref<'overview' | 'sign' | 'mail'>('overview')
+const activeTab = ref<'overview' | 'ecosystem' | 'sign' | 'mail'>('overview')
+const ecoSubTab = ref<'roles' | 'sponsors' | 'bots'>('roles')
+
+// Roles (D1 + env root)
+const loadingEco = ref(false)
+const rootAdminTgIds = ref<string[]>([])
+const rootAdminEmails = ref<string[]>([])
+const envPrivilegedIds = ref<string[]>([])
+const siteRoles = ref<SiteRoleItem[]>([])
+const newRoleIdentifier = ref('')
+const newRoleKind = ref<'privileged' | 'admin'>('privileged')
+const newRoleNote = ref('')
+const savingRole = ref(false)
+
+// Sponsors & redeem codes
+const sponsorList = ref<SponsorItem[]>([])
+const redeemCodes = ref<RedeemCodeItem[]>([])
+const grantUserId = ref('')
+const grantLevel = ref(2)
+const grantDays = ref(30)
+const grantNote = ref('')
+const grantingSponsor = ref(false)
+const sweepingSponsors = ref(false)
+const genCodeLevel = ref(2)
+const genCodeDays = ref(30)
+const genCodeMaxUses = ref(1)
+const genCodeNote = ref('')
+const generatingCode = ref(false)
+
+// Partner Bots
+const partnerBots = ref<PartnerBotItem[]>([])
+const partnerBackendJson = ref('[]')
+const botClientId = ref('')
+const botUsername = ref('')
+const botDisplayName = ref('')
+const botGpMultiplier = ref(0.5)
+const botQuotaMultiplier = ref(5)
+const botPreferNodeId = ref('')
+const botNote = ref('')
+const savingBot = ref(false)
 
 // Optional manual token fallback (for local dev or before CF env ADMIN_TOKEN is filled)
 const showManualToken = ref(false)
@@ -135,6 +190,11 @@ const connectionModeLabel = computed(() => {
   if (health.value) return 'Cloudflare 自动免密代理'
   return '待配置 CF 环境变量 ADMIN_TOKEN'
 })
+
+function formatNumber(n?: number | null) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return '0'
+  return Number(n).toLocaleString('en-US')
+}
 
 function formatDate(iso?: string | null) {
   if (!iso) return '—'
@@ -554,11 +614,210 @@ watch(mailSubTab, (tab) => {
   }
 })
 
+async function loadEcosystemData() {
+  if (!isSiteAdmin.value) return
+  loadingEco.value = true
+  try {
+    const [r, s, b] = await Promise.all([
+      adminGetRoles(),
+      adminGetSponsors(),
+      adminGetPartnerBots(),
+    ])
+    rootAdminTgIds.value = r.root_admin_tg_ids || []
+    rootAdminEmails.value = r.root_admin_emails || []
+    envPrivilegedIds.value = r.env_privileged_ids || []
+    siteRoles.value = r.roles || []
+    sponsorList.value = s.sponsors || []
+    redeemCodes.value = s.redeem_codes || []
+    partnerBots.value = b.bots || []
+    partnerBackendJson.value = b.backend_json || '[]'
+  } catch (err: any) {
+    adminError.value = err?.message || '读取生态与权限数据失败'
+  } finally {
+    loadingEco.value = false
+  }
+}
+
+async function handleAddRole() {
+  adminError.value = ''
+  adminNotice.value = ''
+  if (!newRoleIdentifier.value.trim()) return
+  savingRole.value = true
+  try {
+    await adminSaveRole({
+      identifier: newRoleIdentifier.value.trim(),
+      role: newRoleKind.value,
+      note: newRoleNote.value.trim() || undefined,
+    })
+    adminNotice.value = `已保存角色：${newRoleIdentifier.value.trim()}（与管理 Bot 实时同步）`
+    newRoleIdentifier.value = ''
+    newRoleNote.value = ''
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '保存角色失败'
+  } finally {
+    savingRole.value = false
+  }
+}
+
+async function handleRemoveRole(identifier: string) {
+  adminError.value = ''
+  adminNotice.value = ''
+  try {
+    await adminDeleteRole(identifier)
+    adminNotice.value = `已移除角色：${identifier}`
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '删除角色失败'
+  }
+}
+
+async function handleGrantSponsor() {
+  adminError.value = ''
+  adminNotice.value = ''
+  if (!grantUserId.value.trim()) return
+  grantingSponsor.value = true
+  try {
+    const res = await adminGrantSponsor({
+      user_id: grantUserId.value.trim(),
+      level: Number(grantLevel.value),
+      duration_days: Number(grantDays.value),
+      note: grantNote.value.trim() || undefined,
+    })
+    adminNotice.value = `已为用户 ${res.sponsor.user_id} 提权至 Lv.${res.sponsor.level}`
+    grantUserId.value = ''
+    grantNote.value = ''
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '赞助提权失败'
+  } finally {
+    grantingSponsor.value = false
+  }
+}
+
+async function handleSweepSponsors() {
+  adminError.value = ''
+  adminNotice.value = ''
+  sweepingSponsors.value = true
+  try {
+    const res = await adminSweepSponsors()
+    adminNotice.value = `到期巡检完成：检测到 ${res.checked} 条到期，已降级 ${res.downgraded} 条${res.errors.length ? `（失败 ${res.errors.length} 条）` : ''}`
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '执行到期巡检失败'
+  } finally {
+    sweepingSponsors.value = false
+  }
+}
+
+async function handleRevokeSponsor(id: string) {
+  adminError.value = ''
+  adminNotice.value = ''
+  try {
+    const res = await adminRevokeSponsor(id)
+    adminNotice.value = res.warning ? `记录已撤销（注意：${res.warning}）` : '已撤销赞助并同步调回后端等级'
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '撤销赞助失败'
+  }
+}
+
+async function handleGenCode() {
+  adminError.value = ''
+  adminNotice.value = ''
+  generatingCode.value = true
+  try {
+    const res = await adminGenRedeemCode({
+      level: Number(genCodeLevel.value),
+      duration_days: Number(genCodeDays.value),
+      max_uses: Number(genCodeMaxUses.value),
+      note: genCodeNote.value.trim() || undefined,
+    })
+    adminNotice.value = `已生成赞助兑换码：${res.redeem_code.code}`
+    genCodeNote.value = ''
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '生成兑换码失败'
+  } finally {
+    generatingCode.value = false
+  }
+}
+
+async function handleDeleteCode(code: string) {
+  try {
+    await adminDeleteRedeemCode(code)
+    redeemCodes.value = redeemCodes.value.filter((c) => c.code !== code)
+  } catch (err: any) {
+    adminError.value = err?.message || '删除兑换码失败'
+  }
+}
+
+async function handleSavePartnerBot() {
+  adminError.value = ''
+  adminNotice.value = ''
+  if (!botClientId.value.trim() || !botUsername.value.trim()) return
+  savingBot.value = true
+  try {
+    const res = await adminSavePartnerBot({
+      client_id: botClientId.value.trim(),
+      bot_username: botUsername.value.trim(),
+      display_name: botDisplayName.value.trim() || undefined,
+      tier: Number(botGpMultiplier.value) < 1 || botPreferNodeId.value.trim() ? 'partner' : 'verified',
+      gp_multiplier: Number(botGpMultiplier.value),
+      quota_multiplier: Number(botQuotaMultiplier.value),
+      prefer_node_id: botPreferNodeId.value.trim() || undefined,
+      note: botNote.value.trim() || undefined,
+    })
+    adminNotice.value = `已认证合作 Bot @${res.bot.bot_username}（X-Client-Secret 已生成）`
+    botClientId.value = ''
+    botUsername.value = ''
+    botDisplayName.value = ''
+    botPreferNodeId.value = ''
+    botNote.value = ''
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '保存合作 Bot 失败'
+  } finally {
+    savingBot.value = false
+  }
+}
+
+async function handleRotateBotSecret(bot: PartnerBotItem) {
+  try {
+    await adminSavePartnerBot({
+      client_id: bot.client_id,
+      bot_username: bot.bot_username,
+      display_name: bot.display_name,
+      tier: bot.tier === 'partner' ? 'partner' : 'verified',
+      gp_multiplier: bot.gp_multiplier,
+      quota_multiplier: bot.quota_multiplier,
+      prefer_node_id: bot.prefer_node_id || undefined,
+      enabled: Number(bot.enabled) === 1,
+      rotate_secret: true,
+      note: bot.note || undefined,
+    })
+    adminNotice.value = `已轮换 ${bot.client_id} 的 X-Client-Secret，请记得更新后端 PARTNER_CLIENTS_JSON`
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '轮换 Secret 失败'
+  }
+}
+
+async function handleDeletePartnerBot(clientId: string) {
+  try {
+    await adminDeletePartnerBot(clientId)
+    adminNotice.value = `已移除合作 Bot：${clientId}`
+    await loadEcosystemData()
+  } catch (err: any) {
+    adminError.value = err?.message || '删除合作 Bot 失败'
+  }
+}
+
 onMounted(async () => {
   initAuthFromStorage()
   if (isSiteAdmin.value) {
     if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
-    await Promise.all([refreshHealth(), loadMailConfig()])
+    await Promise.all([refreshHealth(), loadMailConfig(), loadEcosystemData()])
   } else if (canViewMonitor.value) {
     activeTab.value = 'overview'
     await refreshHealth()
@@ -568,7 +827,7 @@ onMounted(async () => {
 watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
   if (admin) {
     if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
-    await Promise.all([refreshHealth(), loadMailConfig()])
+    await Promise.all([refreshHealth(), loadMailConfig(), loadEcosystemData()])
   } else if (monitor) {
     activeTab.value = 'overview'
     await refreshHealth()
@@ -688,6 +947,15 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
           <button
             type="button"
             class="admin-tab"
+            :class="{ active: activeTab === 'ecosystem' }"
+            @click="activeTab = 'ecosystem'; adminError = ''; loadEcosystemData()"
+          >
+            <Shield :size="15" />
+            <span>生态与权限</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab"
             :class="{ active: activeTab === 'sign' }"
             @click="activeTab = 'sign'; adminError = ''"
           >
@@ -782,7 +1050,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
             </div>
             <div class="aah-card kpi-card">
               <div class="kpi-label">节点可用 GP 总计</div>
-              <div class="kpi-value text-amber aah-mono">{{ health ? totalNodeGp : '—' }}</div>
+              <div class="kpi-value text-amber aah-mono">{{ health ? formatNumber(totalNodeGp) : '—' }}</div>
             </div>
           </div>
 
@@ -808,9 +1076,9 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
             <div v-else class="nodes-grid">
               <div v-for="node in nodeList" :key="node.id" class="node-item">
                 <div class="node-top">
-                  <span class="node-id aah-mono">{{ node.id }}</span>
+                  <span class="node-id aah-mono" :title="node.id">{{ node.id }}</span>
                   <span
-                    class="aah-badge"
+                    class="aah-badge node-quota-badge"
                     :class="node.have_free_quota ? 'aah-badge-emerald' : 'aah-badge-amber'"
                   >
                     {{ node.have_free_quota ? '有免费配额' : '仅 GP' }}
@@ -818,7 +1086,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                 </div>
                 <div class="node-meta">
                   <div><span>版本</span><strong class="aah-mono">{{ node.version || '—' }}</strong></div>
-                  <div><span>GP 余额</span><strong class="aah-mono">{{ node.gp_balance }}</strong></div>
+                  <div><span>GP 余额</span><strong class="aah-mono">{{ formatNumber(node.gp_balance) }}</strong></div>
                   <div><span>GP 意愿</span><strong class="aah-mono">{{ node.gp_cost_willingness }} / 5</strong></div>
                   <div><span>最后心跳</span><strong class="aah-mono">{{ formatDate(node.reported_at) }}</strong></div>
                 </div>
@@ -860,7 +1128,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                   </p>
                 </div>
                 <div class="user-pills">
-                  <span class="aah-badge aah-badge-emerald">余额 {{ targetProfile.balance }} GP</span>
+                  <span class="aah-badge aah-badge-emerald">余额 {{ formatNumber(targetProfile.balance) }} GP</span>
                   <span class="aah-badge aah-badge-indigo">Lv.{{ targetProfile.user.level }}</span>
                   <span
                     class="aah-badge"
@@ -920,6 +1188,389 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                       <span>保存</span>
                     </button>
                   </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </template>
+
+        <!-- ═══════════════════════════════════════════ -->
+        <!-- Tab 1.5: 生态与权限（与管理 Bot 共享 D1 实时同步） -->
+        <!-- ═══════════════════════════════════════════ -->
+        <template v-else-if="isSiteAdmin && activeTab === 'ecosystem'">
+          <div class="mail-toolbar">
+            <div class="mode-pills">
+              <button
+                type="button"
+                class="mode-pill"
+                :class="{ active: ecoSubTab === 'roles' }"
+                @click="ecoSubTab = 'roles'"
+              >
+                角色与防失联 ({{ siteRoles.length }})
+              </button>
+              <button
+                type="button"
+                class="mode-pill"
+                :class="{ active: ecoSubTab === 'sponsors' }"
+                @click="ecoSubTab = 'sponsors'"
+              >
+                赞助与兑换码 ({{ sponsorList.filter((s) => s.status === 'active').length }})
+              </button>
+              <button
+                type="button"
+                class="mode-pill"
+                :class="{ active: ecoSubTab === 'bots' }"
+                @click="ecoSubTab = 'bots'"
+              >
+                认证合作 Bot ({{ partnerBots.length }})
+              </button>
+            </div>
+            <button
+              type="button"
+              class="aah-btn aah-btn-primary btn-sm"
+              :disabled="loadingEco"
+              @click="loadEcosystemData"
+            >
+              <RefreshCw :size="14" :class="{ spin: loadingEco }" />
+              <span>刷新</span>
+            </button>
+          </div>
+
+          <!-- Sub-tab 1: 角色与特权成员 -->
+          <section v-if="ecoSubTab === 'roles'" class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Shield :size="18" class="text-emerald" />
+                <h2>管理员与特权成员管理</h2>
+              </div>
+              <span class="aah-badge aah-badge-emerald">与管理 Bot 实时同步</span>
+            </div>
+
+            <div class="aah-alert aah-alert-sky msg-box">
+              <Info :size="16" class="shrink-icon" />
+              <div>
+                <strong>防 TG 失联提示：</strong>除了 Telegram ID 外，这里和 Cloudflare 环境变量 <code>ADMIN_EMAILS</code> 都支持直接填写 <strong>Google 邮箱</strong>。把你的 Google 邮箱加为管理员后，即便 TG 账号异常也能随时用 Google 登录进入本后台！
+              </div>
+            </div>
+
+            <form class="eco-form" @submit.prevent="handleAddRole">
+              <div class="controls-grid">
+                <div class="form-field">
+                  <label>标识（TG ID / Google 邮箱 / 用户 ID）</label>
+                  <input
+                    v-model="newRoleIdentifier"
+                    type="text"
+                    class="aah-input aah-mono"
+                    placeholder="例如 123456789 或 you@gmail.com"
+                    required
+                  />
+                </div>
+                <div class="form-field">
+                  <label>角色级别</label>
+                  <select v-model="newRoleKind" class="aah-input">
+                    <option value="privileged">特权成员（仅访客统计 + 在线节点）</option>
+                    <option value="admin">动态管理员（全部管理功能）</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>备注（选填）</label>
+                  <input v-model="newRoleNote" type="text" class="aah-input" placeholder="例如 备用 Google / 节点合作方" />
+                </div>
+              </div>
+              <div>
+                <button type="submit" class="aah-btn aah-btn-primary" :disabled="savingRole">
+                  <Loader2 v-if="savingRole" :size="14" class="spin" />
+                  <Save v-else :size="14" />
+                  <span>立即授予（1 秒全站生效）</span>
+                </button>
+              </div>
+            </form>
+
+            <div class="eco-env-box">
+              <div class="eco-env-row">
+                <span class="eco-env-label">Root 环境变量管理员（不可删）：</span>
+                <span v-for="id in rootAdminTgIds" :key="'rtg-' + id" class="aah-badge aah-badge-emerald aah-mono">TG {{ id }}</span>
+                <span v-for="em in rootAdminEmails" :key="'rem-' + em" class="aah-badge aah-badge-emerald aah-mono">{{ em }}</span>
+                <span v-if="!rootAdminTgIds.length && !rootAdminEmails.length" class="aah-badge">未配置</span>
+              </div>
+              <div v-if="envPrivilegedIds.length" class="eco-env-row">
+                <span class="eco-env-label">环境变量特权成员：</span>
+                <span v-for="id in envPrivilegedIds" :key="'ep-' + id" class="aah-badge aah-badge-sky aah-mono">{{ id }}</span>
+              </div>
+            </div>
+
+            <div v-if="!siteRoles.length" class="empty-nodes">
+              <Shield :size="24" />
+              <p>暂无通过网页或 Bot 添加的动态角色成员</p>
+            </div>
+            <div v-else class="mail-list">
+              <div v-for="r in siteRoles" :key="r.identifier" class="eco-row-item">
+                <div class="eco-row-main">
+                  <span class="aah-badge" :class="r.role === 'admin' ? 'aah-badge-emerald' : 'aah-badge-sky'">
+                    {{ r.role === 'admin' ? '动态管理员' : '特权成员' }}
+                  </span>
+                  <strong class="aah-mono">{{ r.identifier }}</strong>
+                  <span v-if="r.note" class="eco-note">{{ r.note }}</span>
+                  <span class="eco-meta aah-mono">· {{ formatUnixTime(r.updated_at) }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="aah-btn aah-btn-danger btn-sm"
+                  @click="handleRemoveRole(r.identifier)"
+                >
+                  <Trash2 :size="13" />
+                  <span>移除</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Sub-tab 2: 赞助者监控与兑换码 -->
+          <template v-else-if="ecoSubTab === 'sponsors'">
+            <section class="aah-card section-card">
+              <div class="section-head">
+                <div class="section-title">
+                  <Sparkles :size="18" class="text-amber" />
+                  <h2>赞助提权与到期自动降级监控</h2>
+                </div>
+                <button
+                  type="button"
+                  class="aah-btn aah-btn-secondary btn-sm"
+                  :disabled="sweepingSponsors"
+                  @click="handleSweepSponsors"
+                >
+                  <Loader2 v-if="sweepingSponsors" :size="13" class="spin" />
+                  <RefreshCw v-else :size="13" />
+                  <span>立即巡检到期赞助</span>
+                </button>
+              </div>
+
+              <form class="eco-form" @submit.prevent="handleGrantSponsor">
+                <div class="controls-grid">
+                  <div class="form-field">
+                    <label>用户 ID 或 TG ID</label>
+                    <input v-model="grantUserId" type="text" class="aah-input aah-mono" placeholder="输入用户 ID 或 TG ID" required />
+                  </div>
+                  <div class="form-field">
+                    <label>目标等级（≥1）</label>
+                    <input v-model.number="grantLevel" type="number" min="1" max="99" class="aah-input aah-mono" required />
+                  </div>
+                  <div class="form-field">
+                    <label>有效天数（0 = 永久）</label>
+                    <input v-model.number="grantDays" type="number" min="0" class="aah-input aah-mono" required />
+                  </div>
+                  <div class="form-field">
+                    <label>备注（选填）</label>
+                    <input v-model="grantNote" type="text" class="aah-input" placeholder="例如 月度赞助 / 大节点贡献者" />
+                  </div>
+                </div>
+                <div>
+                  <button type="submit" class="aah-btn aah-btn-primary" :disabled="grantingSponsor">
+                    <Loader2 v-if="grantingSponsor" :size="14" class="spin" />
+                    <Sparkles v-else :size="14" />
+                    <span>立即提权并加入监控</span>
+                  </button>
+                </div>
+              </form>
+
+              <div v-if="!sponsorList.length" class="empty-nodes">
+                <Sparkles :size="24" />
+                <p>暂无赞助提权记录（管理 Bot 每日 UTC 00:00 也会自动巡检到期降级）</p>
+              </div>
+              <div v-else class="mail-list">
+                <div v-for="sp in sponsorList" :key="sp.id" class="eco-row-item">
+                  <div class="eco-row-main">
+                    <span
+                      class="aah-badge"
+                      :class="sp.status === 'active' ? 'aah-badge-emerald' : sp.status === 'expired' ? 'aah-badge-amber' : 'aah-badge-rose'"
+                    >
+                      {{ sp.status === 'active' ? '生效中' : sp.status === 'expired' ? '已到期' : '已撤销' }}
+                    </span>
+                    <span class="aah-badge aah-badge-indigo">Lv.{{ sp.level }}</span>
+                    <strong class="aah-mono">{{ sp.user_id }}</strong>
+                    <span v-if="sp.tg_id" class="eco-meta aah-mono">TG {{ sp.tg_id }}</span>
+                    <span class="eco-meta">到期：{{ sp.expires_at ? formatUnixTime(sp.expires_at) : '永久' }}</span>
+                    <span v-if="sp.note" class="eco-note">{{ sp.note }}</span>
+                  </div>
+                  <button
+                    v-if="sp.status === 'active'"
+                    type="button"
+                    class="aah-btn aah-btn-danger btn-sm"
+                    @click="handleRevokeSponsor(sp.id)"
+                  >
+                    撤销并降级
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section class="aah-card section-card">
+              <div class="section-head">
+                <div class="section-title">
+                  <KeyRound :size="18" class="text-indigo" />
+                  <h2>赞助兑换码生成器</h2>
+                </div>
+                <span class="aah-badge">用户在管理 Bot 发 /redeem 即可自助兑换</span>
+              </div>
+              <form class="eco-form" @submit.prevent="handleGenCode">
+                <div class="controls-grid">
+                  <div class="form-field">
+                    <label>等级</label>
+                    <input v-model.number="genCodeLevel" type="number" min="1" max="99" class="aah-input aah-mono" required />
+                  </div>
+                  <div class="form-field">
+                    <label>天数（0 = 永久）</label>
+                    <input v-model.number="genCodeDays" type="number" min="0" class="aah-input aah-mono" required />
+                  </div>
+                  <div class="form-field">
+                    <label>可用次数</label>
+                    <input v-model.number="genCodeMaxUses" type="number" min="1" class="aah-input aah-mono" required />
+                  </div>
+                  <div class="form-field">
+                    <label>备注</label>
+                    <input v-model="genCodeNote" type="text" class="aah-input" placeholder="例如 社区活动奖励" />
+                  </div>
+                </div>
+                <div>
+                  <button type="submit" class="aah-btn aah-btn-primary" :disabled="generatingCode">
+                    <Loader2 v-if="generatingCode" :size="14" class="spin" />
+                    <KeyRound v-else :size="14" />
+                    <span>生成赞助兑换码</span>
+                  </button>
+                </div>
+              </form>
+
+              <div v-if="redeemCodes.length" class="mail-list">
+                <div v-for="c in redeemCodes" :key="c.code" class="eco-row-item">
+                  <div class="eco-row-main">
+                    <code class="eco-code">{{ c.code }}</code>
+                    <span class="aah-badge aah-badge-indigo">Lv.{{ c.level }}</span>
+                    <span class="eco-meta">{{ c.duration_days > 0 ? `${c.duration_days} 天` : '永久' }}</span>
+                    <span class="eco-meta aah-mono">已用 {{ c.used_count }}/{{ c.max_uses }}</span>
+                    <span v-if="c.note" class="eco-note">{{ c.note }}</span>
+                  </div>
+                  <div class="mail-item-badges">
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-secondary btn-sm"
+                      @click="copyValue('code-' + c.code, c.code)"
+                    >
+                      <Check v-if="copiedTag === 'code-' + c.code" :size="13" />
+                      <Copy v-else :size="13" />
+                      <span>{{ copiedTag === 'code-' + c.code ? '已复制' : '复制' }}</span>
+                    </button>
+                    <button type="button" class="aah-btn aah-btn-danger btn-sm" @click="handleDeleteCode(c.code)">
+                      <Trash2 :size="13" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </template>
+
+          <!-- Sub-tab 3: 认证第三方合作 Bot -->
+          <section v-else class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Cpu :size="18" class="text-indigo" />
+                <h2>认证第三方合作 Bot 管理</h2>
+              </div>
+              <button
+                type="button"
+                class="aah-btn aah-btn-secondary btn-sm"
+                @click="copyValue('partner-json', partnerBackendJson)"
+              >
+                <Check v-if="copiedTag === 'partner-json'" :size="13" />
+                <Copy v-else :size="13" />
+                <span>{{ copiedTag === 'partner-json' ? '已复制后端 JSON' : '复制 PARTNER_CLIENTS_JSON' }}</span>
+              </button>
+            </div>
+
+            <form class="eco-form" @submit.prevent="handleSavePartnerBot">
+              <div class="controls-grid">
+                <div class="form-field">
+                  <label>Client ID（对方请求头 X-Client）</label>
+                  <input v-model="botClientId" type="text" class="aah-input aah-mono" placeholder="bot/partner-ddvd" required />
+                </div>
+                <div class="form-field">
+                  <label>Telegram Bot 用户名</label>
+                  <input v-model="botUsername" type="text" class="aah-input aah-mono" placeholder="@PartnerArchiveBot" required />
+                </div>
+                <div class="form-field">
+                  <label>展示名称</label>
+                  <input v-model="botDisplayName" type="text" class="aah-input" placeholder="例如 DDVD 合作归档 Bot" />
+                </div>
+                <div class="form-field">
+                  <label>GP 扣费倍率（0=免扣，0.5=半价，1=原价）</label>
+                  <input v-model.number="botGpMultiplier" type="number" step="0.1" min="0" max="5" class="aah-input aah-mono" required />
+                </div>
+                <div class="form-field">
+                  <label>配额上限倍率（如 5 = 5 倍上限）</label>
+                  <input v-model.number="botQuotaMultiplier" type="number" step="0.5" min="0.5" max="100" class="aah-input aah-mono" required />
+                </div>
+                <div class="form-field">
+                  <label>优先调度节点 ID（选填，例如 node-ddvd233）</label>
+                  <input v-model="botPreferNodeId" type="text" class="aah-input aah-mono" placeholder="留空走公共负载均衡" />
+                </div>
+              </div>
+              <div class="form-field">
+                <label>备注（选填）</label>
+                <input v-model="botNote" type="text" class="aah-input" placeholder="例如 最大节点贡献者专属合作 Bot，支持预览预检" />
+              </div>
+              <div>
+                <button type="submit" class="aah-btn aah-btn-primary" :disabled="savingBot">
+                  <Loader2 v-if="savingBot" :size="14" class="spin" />
+                  <Save v-else :size="14" />
+                  <span>签发 / 更新合作 Bot 认证</span>
+                </button>
+              </div>
+            </form>
+
+            <div v-if="!partnerBots.length" class="empty-nodes">
+              <Cpu :size="24" />
+              <p>暂无已认证合作 Bot，在上方或管理 Bot 里使用 <code>/addbot</code> 即可颁发认证</p>
+            </div>
+            <div v-else class="mail-list">
+              <div v-for="b in partnerBots" :key="b.client_id" class="eco-bot-card">
+                <div class="eco-row-item" style="border: 0; padding: 0; background: transparent;">
+                  <div class="eco-row-main">
+                    <span class="aah-badge aah-badge-emerald">{{ b.tier === 'partner' ? 'Partner 合作级' : '官方认证' }}</span>
+                    <strong>{{ b.display_name }}</strong>
+                    <span class="aah-mono eco-meta">@{{ b.bot_username }}</span>
+                    <span class="aah-badge aah-badge-indigo aah-mono">{{ b.client_id }}</span>
+                  </div>
+                  <div class="mail-item-badges">
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-secondary btn-sm"
+                      @click="copyValue('sec-' + b.client_id, b.client_secret)"
+                    >
+                      <Check v-if="copiedTag === 'sec-' + b.client_id" :size="13" />
+                      <Copy v-else :size="13" />
+                      <span>{{ copiedTag === 'sec-' + b.client_id ? '已复制 Secret' : '复制 Secret' }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-secondary btn-sm"
+                      @click="handleRotateBotSecret(b)"
+                    >
+                      轮换密钥
+                    </button>
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-danger btn-sm"
+                      @click="handleDeletePartnerBot(b.client_id)"
+                    >
+                      <Trash2 :size="13" />
+                    </button>
+                  </div>
+                </div>
+                <div class="eco-bot-meta aah-mono">
+                  <span>GP 倍率: <b>{{ b.gp_multiplier }}x</b></span>
+                  <span>· 配额上限: <b>{{ b.quota_multiplier }}x</b></span>
+                  <span v-if="b.prefer_node_id">· 优先节点: <b>{{ b.prefer_node_id }}</b></span>
+                  <span>· 预览预检: <b>{{ b.allow_preview_check ? '开启' : '关闭' }}</b></span>
+                  <span v-if="b.note">· {{ b.note }}</span>
                 </div>
               </div>
             </div>
@@ -1479,7 +2130,7 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
 
 .admin-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   padding: 5px;
   border-radius: 14px;
@@ -1987,13 +2638,113 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 12px;
 }
 
 .node-id {
   font-weight: 700;
   color: #f8fafc;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-quota-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.eco-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.eco-env-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.eco-env-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.eco-env-label {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.eco-row-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.eco-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.eco-note {
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.eco-meta {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.eco-code {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.eco-bot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.eco-bot-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.eco-bot-meta b {
+  color: #e2e8f0;
 }
 
 .node-meta {
