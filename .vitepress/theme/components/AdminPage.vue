@@ -101,6 +101,7 @@ const loadingMail = ref(false)
 const inboxList = ref<MailMessageRecord[]>([])
 const outboxList = ref<MailMessageRecord[]>([])
 const expandedMailId = ref('')
+const previewImage = ref<{ url: string; name: string } | null>(null)
 const webmailUrl = ref('')
 const editingWebmail = ref(false)
 const webmailInput = ref('')
@@ -1216,6 +1217,34 @@ watch(isSiteAdmin, async (allowed) => {
                 <div v-if="expandedMailId === item.id" class="mail-item-body">
                   <div class="mail-to-line aah-mono">收件箱：{{ item.to_addr }}</div>
                   <pre class="mail-body-pre">{{ item.body_text }}</pre>
+                  <div
+                    v-if="item.attachments?.some((a) => a.dataUrl && a.dataUrl.startsWith('data:image/'))"
+                    class="mail-img-grid"
+                  >
+                    <div
+                      v-for="(a, idx) in item.attachments.filter((x) => x.dataUrl && x.dataUrl.startsWith('data:image/'))"
+                      :key="`img-${idx}`"
+                      class="mail-img-card"
+                    >
+                      <img
+                        :src="a.dataUrl"
+                        :alt="a.filename"
+                        class="mail-img-thumb"
+                        @click="previewImage = { url: a.dataUrl!, name: a.filename }"
+                      />
+                      <div class="mail-img-caption">
+                        <span class="aah-mono" :title="a.filename">{{ a.filename }}</span>
+                        <a
+                          :href="a.dataUrl"
+                          :download="a.filename"
+                          class="mail-img-dl"
+                          @click.stop
+                        >
+                          下载 ({{ Math.max(1, Math.round((a.size || 0) / 1024)) }} KB)
+                        </a>
+                      </div>
+                    </div>
+                  </div>
                   <div v-if="item.attachments?.length" class="mail-att-list">
                     <span v-for="(a, idx) in item.attachments" :key="idx" class="aah-badge">
                       📎 {{ a.filename }} ({{ Math.max(1, Math.round((a.size || 0) / 1024)) }} KB)
@@ -1365,6 +1394,35 @@ watch(isSiteAdmin, async (allowed) => {
           </section>
         </template>
       </template>
+    </div>
+
+    <div
+      v-if="previewImage"
+      class="mail-lightbox"
+      @click="previewImage = null"
+    >
+      <div class="mail-lightbox-inner" @click.stop>
+        <div class="mail-lightbox-head">
+          <span class="aah-mono">{{ previewImage.name }}</span>
+          <div class="mail-lightbox-actions">
+            <a
+              :href="previewImage.url"
+              :download="previewImage.name"
+              class="aah-btn aah-btn-secondary btn-sm"
+            >
+              下载原图
+            </a>
+            <button
+              type="button"
+              class="aah-btn aah-btn-danger btn-sm"
+              @click="previewImage = null"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+        <img :src="previewImage.url" :alt="previewImage.name" class="mail-lightbox-img" />
+      </div>
     </div>
 
     <SiteFooter />
@@ -2014,5 +2072,102 @@ watch(isSiteAdmin, async (allowed) => {
   .admin-tabs {
     grid-template-columns: 1fr;
   }
+}
+
+.mail-img-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.mail-img-card {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  display: flex;
+  flex-direction: column;
+}
+
+.mail-img-thumb {
+  width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  background: rgba(2, 6, 23, 0.85);
+  cursor: zoom-in;
+  display: block;
+}
+
+.mail-img-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.mail-img-caption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mail-img-dl {
+  color: #818cf8;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.mail-img-dl:hover {
+  text-decoration: underline;
+}
+
+.mail-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(2, 6, 23, 0.84);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.mail-lightbox-inner {
+  max-width: min(92vw, 980px);
+  max-height: 90vh;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mail-lightbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+.mail-lightbox-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.mail-lightbox-img {
+  max-width: 100%;
+  max-height: 76vh;
+  object-fit: contain;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.9);
 }
 </style>

@@ -614,7 +614,7 @@ export interface MailMessageRecord {
   to_addr: string
   subject: string
   body_text: string
-  attachments: Array<{ filename: string; mimeType: string; size: number }>
+  attachments: Array<{ filename: string; mimeType: string; size: number; dataUrl?: string }>
   status: 'received' | 'sent' | 'failed' | string
   error_message?: string | null
   resend_id?: string | null
