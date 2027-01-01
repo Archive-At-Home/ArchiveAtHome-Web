@@ -45,8 +45,9 @@ npm run dev
 | `MAIL_FROM` | 普通文本（可选） | `Archive-At-Home <admin@archive-at-home.org>` | 站内发信的发件人地址（需在 Resend 验证域名） |
 | `AAH_API_BASE` | 普通文本（可选） | `https://api.archive-at-home.org` | 主站后端地址，不填默认指向官方地址 |
 
-### 3. 免费统计存储绑定（Settings → Bindings，二选一，推荐 D1）
+### 3. 免费存储绑定（Settings → Bindings，推荐 D1）
 - **推荐 · Cloudflare D1（免费每天 10 万次写入）**：
   1. 在 Cloudflare 左侧 **Storage & Databases → D1 SQL Database → Create** 创建一个免费数据库。
   2. 在 Pages 项目 **Settings → Bindings → Add → D1 database**，变量名填 `ANALYTICS_DB` 并重新部署（首次访问自动建表）。
+  3. **站内收件箱 / 发信日志**：`/admin` 邮件中心默认复用 `ANALYTICS_DB`（如需独立库，可额外绑定 `MAIL_DB`）。配合独立部署的 `ArchiveAtHome-MailWorker` 绑定同一个 D1 数据库，即可实现「Cloudflare Email Routing 收信 → TG 实时推送 + 官网 `/admin` 收件箱同步展示 + 贴图一键回复」。
 - **兼容 · 现有 KV**：若已绑定变量名为 `CLICKS` 的 KV Namespace，系统会自动使用它并兼容历史点击数。

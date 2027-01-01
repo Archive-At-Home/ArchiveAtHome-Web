@@ -606,10 +606,28 @@ export async function adminSignNode(nodeId: string): Promise<NodeSignResult> {
   )
 }
 
+export interface MailMessageRecord {
+  id: string
+  direction: 'inbound' | 'outbound'
+  source: 'email' | 'web' | 'telegram' | string
+  from_addr: string
+  to_addr: string
+  subject: string
+  body_text: string
+  attachments: Array<{ filename: string; mimeType: string; size: number }>
+  status: 'received' | 'sent' | 'failed' | string
+  error_message?: string | null
+  resend_id?: string | null
+  created_at: number
+}
+
 export async function adminGetMailConfig(): Promise<{
   webmail_url: string
   mail_from: string
   send_enabled: boolean
+  db_enabled: boolean
+  inbox: MailMessageRecord[]
+  outbox: MailMessageRecord[]
 }> {
   if (!state.apiKey) throw new Error('请先使用管理员 Telegram 账号登录')
   return await requestJson('/api/admin/mail', { method: 'GET' }, state.apiKey)
@@ -618,7 +636,8 @@ export async function adminGetMailConfig(): Promise<{
 export async function adminSendMail(payload: {
   to: string
   subject: string
-  text: string
+  text?: string
+  html?: string
   reply_to?: string
 }): Promise<{ ok: boolean; id?: string | null; to: string[] }> {
   if (!state.apiKey) throw new Error('请先使用管理员 Telegram 账号登录')
@@ -628,6 +647,15 @@ export async function adminSendMail(payload: {
       method: 'POST',
       body: JSON.stringify(payload),
     },
+    state.apiKey
+  )
+}
+
+export async function adminDeleteMail(id: string): Promise<{ ok: boolean }> {
+  if (!state.apiKey) throw new Error('请先使用管理员 Telegram 账号登录')
+  return await requestJson(
+    `/api/admin/mail?id=${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
     state.apiKey
   )
 }
@@ -667,5 +695,6 @@ export function useAuthStore() {
     adminSignNode,
     adminGetMailConfig,
     adminSendMail,
+    adminDeleteMail,
   }
 }

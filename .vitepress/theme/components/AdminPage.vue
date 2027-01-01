@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   AlertCircle,
   BarChart3,
@@ -11,6 +11,7 @@ import {
   Cpu,
   ExternalLink,
   FileSignature,
+  ImagePlus,
   Inbox,
   Info,
   KeyRound,
@@ -18,18 +19,22 @@ import {
   Lock,
   LogOut,
   Mail,
+  Paperclip,
   RefreshCw,
+  Reply,
   Save,
   Search,
   Send,
   Server,
   Shield,
   Sparkles,
+  Trash2,
   UserCog,
 } from 'lucide-vue-next'
 import SiteFooter from './SiteFooter.vue'
 import {
   type AdminHealthResponse,
+  type MailMessageRecord,
   type NodeSignResult,
   type UserProfile,
   useAuthStore,
@@ -49,6 +54,7 @@ const {
   adminSignNode,
   adminGetMailConfig,
   adminSendMail,
+  adminDeleteMail,
 } = useAuthStore()
 
 // Workspace active tab
@@ -87,15 +93,22 @@ const generatingKeypair = ref(false)
 
 // Mail center
 const WEBMAIL_STORAGE_KEY = 'aah_admin_webmail_url'
+const mailSubTab = ref<'inbox' | 'compose' | 'outbox'>('inbox')
 const mailFrom = ref('')
 const mailSendEnabled = ref(false)
+const mailDbEnabled = ref(false)
+const loadingMail = ref(false)
+const inboxList = ref<MailMessageRecord[]>([])
+const outboxList = ref<MailMessageRecord[]>([])
+const expandedMailId = ref('')
 const webmailUrl = ref('')
 const editingWebmail = ref(false)
 const webmailInput = ref('')
 const mailTo = ref('')
 const mailReplyTo = ref('')
 const mailSubject = ref('')
-const mailBody = ref('')
+const mailEditorRef = ref<HTMLDivElement | null>(null)
+const pendingEditorText = ref('')
 const sendingMail = ref(false)
 
 const nodeList = computed(() => {
@@ -367,10 +380,20 @@ async function handleGenerateKeypair() {
   }
 }
 
+function setEditorPlainText(text: string) {
+  pendingEditorText.value = text
+  nextTick(() => {
+    if (mailEditorRef.value) {
+      mailEditorRef.value.innerText = text
+      pendingEditorText.value = ''
+    }
+  })
+}
+
 function sendSignedNodeByEmail() {
   if (!signResult.value) return
   mailSubject.value = `[Archive-At-Home] 您的工作节点认证配置 (${signResult.value.node_id})`
-  mailBody.value =
+  const body =
     `您好，感谢您为 Archive-At-Home 贡献工作节点！\n\n` +
     `以下是为您分配的节点认证信息，请填入 node/config.yaml：\n\n` +
     `server:\n  url: "wss://api.archive-at-home.org/ws"\n\n` +
@@ -378,11 +401,79 @@ function sendSignedNodeByEmail() {
     `完整部署指南：https://archive-at-home.org/docs/guide/node\n` +
     `如有问题欢迎随时回复邮件或在 Telegram 频道联系我们。\n`
   activeTab.value = 'mail'
+  mailSubTab.value = 'compose'
+  setEditorPlainText(body)
 }
 
 // ── Mail Center ──
 
+function formatUnixTime(sec: number) {
+  if (!sec) return '—'
+  return new Date(sec * 1000).toLocaleString('zh-CN')
+}
+
+function extractEmailAddr(raw: string): string {
+  const m = raw.match(/<([^>\s]+@[^>\s]+)>/)
+  if (m) return m[1]
+  const m2 = raw.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)
+  return m2 ? m2[0] : raw.trim()
+}
+
+function startReplyToMail(item: MailMessageRecord) {
+  mailTo.value = extractEmailAddr(item.from_addr)
+  mailSubject.value = /^re:/i.test(item.subject) ? item.subject : `Re: ${item.subject}`
+  mailSubTab.value = 'compose'
+  setEditorPlainText('')
+  nextTick(() => {
+    mailEditorRef.value?.focus()
+  })
+}
+
+async function handleDeleteMail(id: string) {
+  try {
+    await adminDeleteMail(id)
+    inboxList.value = inboxList.value.filter((x) => x.id !== id)
+    outboxList.value = outboxList.value.filter((x) => x.id !== id)
+    adminNotice.value = '已删除该条邮件记录'
+  } catch (err: any) {
+    adminError.value = err?.message || '删除失败'
+  }
+}
+
+async function handleEditorPaste(e: ClipboardEvent) {
+  const items = Array.from(e.clipboardData?.items || [])
+  const imgItem = items.find((i) => i.type.startsWith('image/'))
+  if (!imgItem) return
+  e.preventDefault()
+
+  const blob = imgItem.getAsFile()
+  if (!blob) return
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+
+  const img = document.createElement('img')
+  img.src = dataUrl
+  img.alt = '粘贴的图片'
+  const sel = window.getSelection()
+  if (sel && sel.rangeCount > 0) {
+    const range = sel.getRangeAt(0)
+    range.deleteContents()
+    range.insertNode(img)
+    range.setStartAfter(img)
+    range.collapse(true)
+    sel.removeAllRanges()
+    sel.addRange(range)
+  } else {
+    mailEditorRef.value?.appendChild(img)
+  }
+}
+
 async function loadMailConfig() {
+  loadingMail.value = true
   const savedLocalUrl =
     typeof window !== 'undefined' ? localStorage.getItem(WEBMAIL_STORAGE_KEY) || '' : ''
   if (savedLocalUrl) {
@@ -393,12 +484,17 @@ async function loadMailConfig() {
     const cfg = await adminGetMailConfig()
     mailFrom.value = cfg.mail_from || ''
     mailSendEnabled.value = Boolean(cfg.send_enabled)
+    mailDbEnabled.value = Boolean(cfg.db_enabled)
+    inboxList.value = cfg.inbox || []
+    outboxList.value = cfg.outbox || []
     if (cfg.webmail_url) {
       webmailUrl.value = cfg.webmail_url
       if (!webmailInput.value) webmailInput.value = cfg.webmail_url
     }
   } catch {
     // local dev without CF Functions
+  } finally {
+    loadingMail.value = false
   }
 }
 
@@ -419,8 +515,13 @@ function saveWebmailUrl() {
 async function handleSendMail() {
   adminError.value = ''
   adminNotice.value = ''
-  if (!mailTo.value.trim() || !mailSubject.value.trim() || !mailBody.value.trim()) {
-    adminError.value = '请完整填写收件人、主题与邮件正文'
+  const editorEl = mailEditorRef.value
+  const html = (editorEl?.innerHTML || '').trim()
+  const text = (editorEl?.innerText || '').trim()
+  const hasImg = Boolean(editorEl?.querySelector('img'))
+
+  if (!mailTo.value.trim() || !mailSubject.value.trim() || (!text && !hasImg)) {
+    adminError.value = '请完整填写收件人、主题与正文（或粘贴图片）'
     return
   }
   sendingMail.value = true
@@ -428,18 +529,27 @@ async function handleSendMail() {
     const res = await adminSendMail({
       to: mailTo.value.trim(),
       subject: mailSubject.value.trim(),
-      text: mailBody.value.trim(),
+      text: text || undefined,
+      html: hasImg || html.includes('<') ? html : undefined,
       reply_to: mailReplyTo.value.trim() || undefined,
     })
     adminNotice.value = `✅ 邮件已成功发送至 ${res.to.join(', ')}${res.id ? ` (ID: ${res.id})` : ''}`
     mailSubject.value = ''
-    mailBody.value = ''
+    if (editorEl) editorEl.innerHTML = ''
+    await loadMailConfig()
   } catch (err: any) {
     adminError.value = err?.message || '发送邮件失败'
+    await loadMailConfig()
   } finally {
     sendingMail.value = false
   }
 }
+
+watch(mailSubTab, (tab) => {
+  if (tab === 'compose' && pendingEditorText.value) {
+    setEditorPlainText(pendingEditorText.value)
+  }
+})
 
 onMounted(async () => {
   initAuthFromStorage()
@@ -964,69 +1074,160 @@ watch(isSiteAdmin, async (allowed) => {
         </template>
 
         <!-- ═══════════════════════════════════════════ -->
-        <!-- Tab 3: 官方邮件收发中心                      -->
+        <!-- Tab 3: 官方邮件收发中心（共享 D1 收件箱 + 贴图发信 + 发信日志） -->
         <!-- ═══════════════════════════════════════════ -->
         <template v-else-if="activeTab === 'mail'">
-          <!-- 收件箱 / 网页邮箱入口 -->
-          <section class="aah-card section-card">
-            <div class="section-head">
-              <div class="section-title">
-                <Inbox :size="18" class="text-emerald" />
-                <h2>收件箱 / 域名邮箱入口</h2>
-              </div>
+          <!-- 子导航与刷新 -->
+          <div class="mail-toolbar">
+            <div class="mode-pills">
               <button
                 type="button"
-                class="aah-btn aah-btn-secondary btn-sm"
-                @click="editingWebmail = !editingWebmail"
+                class="mode-pill"
+                :class="{ active: mailSubTab === 'inbox' }"
+                @click="mailSubTab = 'inbox'"
               >
-                <span>{{ editingWebmail ? '取消编辑' : '配置邮箱网址' }}</span>
+                收件箱 ({{ inboxList.length }})
+              </button>
+              <button
+                type="button"
+                class="mode-pill"
+                :class="{ active: mailSubTab === 'compose' }"
+                @click="mailSubTab = 'compose'"
+              >
+                写邮件 / 贴图发信
+              </button>
+              <button
+                type="button"
+                class="mode-pill"
+                :class="{ active: mailSubTab === 'outbox' }"
+                @click="mailSubTab = 'outbox'"
+              >
+                发信日志 ({{ outboxList.length }})
               </button>
             </div>
 
-            <p class="section-desc">
-              快捷直达你的域名邮箱收件箱或 Cloudflare Email Routing 控制台（可在 Cloudflare 环境变量设置 <code>ADMIN_WEBMAIL_URL</code>，或直接在下方保存在本地浏览器）。
-            </p>
-
-            <div v-if="editingWebmail" class="search-row webmail-edit">
-              <input
-                v-model="webmailInput"
-                type="url"
-                class="aah-input aah-mono"
-                placeholder="https://mail.zoho.com 或 https://dash.cloudflare.com/..."
-              />
-              <button type="button" class="aah-btn aah-btn-primary" @click="saveWebmailUrl">
-                保存
-              </button>
-            </div>
-
-            <div class="webmail-actions">
+            <div class="mail-toolbar-right">
               <a
                 v-if="webmailUrl"
                 :href="webmailUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="aah-btn aah-btn-primary"
+                class="aah-btn aah-btn-secondary btn-sm"
               >
-                <Inbox :size="15" />
-                <span>打开收件箱</span>
                 <ExternalLink :size="14" />
+                <span>外部邮箱</span>
               </a>
-              <span v-else class="empty-inline">暂未配置收件箱网址，点击右上角「配置邮箱网址」即可设置。</span>
+              <button
+                type="button"
+                class="aah-btn aah-btn-secondary btn-sm"
+                @click="editingWebmail = !editingWebmail"
+              >
+                <span>{{ editingWebmail ? '收起' : '外部链接' }}</span>
+              </button>
+              <button
+                type="button"
+                class="aah-btn aah-btn-primary btn-sm"
+                :disabled="loadingMail"
+                @click="loadMailConfig"
+              >
+                <RefreshCw :size="14" :class="{ spin: loadingMail }" />
+                <span>刷新</span>
+              </button>
+            </div>
+          </div>
 
-              <a
-                href="https://dash.cloudflare.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="aah-btn aah-btn-secondary"
-              >
-                <span>Cloudflare 控制台 (Email Routing)</span>
-                <ExternalLink :size="14" />
-              </a>
+          <div v-if="editingWebmail" class="aah-card manual-card">
+            <div class="form-field">
+              <label>可选外部 Webmail 快捷链接（也可通过 Cloudflare 环境变量 <code>ADMIN_WEBMAIL_URL</code> 预设）</label>
+              <div class="search-row">
+                <input
+                  v-model="webmailInput"
+                  type="url"
+                  class="aah-input aah-mono"
+                  placeholder="https://mail.zoho.com 或 https://dash.cloudflare.com/"
+                />
+                <button type="button" class="aah-btn aah-btn-primary" @click="saveWebmailUrl">
+                  保存
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab A: D1 收件箱 -->
+          <section v-if="mailSubTab === 'inbox'" class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Inbox :size="18" class="text-emerald" />
+                <h2>官方域名收件箱</h2>
+              </div>
+              <span class="aah-badge" :class="mailDbEnabled ? 'aah-badge-emerald' : 'aah-badge-amber'">
+                {{ mailDbEnabled ? 'D1 共享收件箱已连接' : '待绑定 D1 (ANALYTICS_DB / MAIL_DB)' }}
+              </span>
+            </div>
+
+            <div v-if="!inboxList.length" class="empty-nodes">
+              <Inbox :size="28" />
+              <p>
+                {{
+                  mailDbEnabled
+                    ? '暂无收到的邮件（部署 ArchiveAtHome-MailWorker 并绑定同一个 D1 后，所有发往官方域名的邮件都会实时出现在这里）'
+                    : '请在 Cloudflare Pages 绑定 D1 数据库（ANALYTICS_DB 或 MAIL_DB）以启用站内收件箱'
+                }}
+              </p>
+            </div>
+
+            <div v-else class="mail-list">
+              <article v-for="item in inboxList" :key="item.id" class="mail-item">
+                <div
+                  class="mail-item-head"
+                  @click="expandedMailId = expandedMailId === item.id ? '' : item.id"
+                >
+                  <div class="mail-item-main">
+                    <div class="mail-subject">{{ item.subject }}</div>
+                    <div class="mail-meta aah-mono">
+                      <span>发件人: {{ item.from_addr }}</span>
+                      <span>· {{ formatUnixTime(item.created_at) }}</span>
+                    </div>
+                  </div>
+                  <div class="mail-item-badges">
+                    <span v-if="item.attachments?.length" class="aah-badge aah-badge-sky">
+                      <Paperclip :size="12" />
+                      <span>{{ item.attachments.length }} 附件</span>
+                    </span>
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-primary btn-sm"
+                      @click.stop="startReplyToMail(item)"
+                    >
+                      <Reply :size="13" />
+                      <span>回复</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-danger btn-sm"
+                      title="删除记录"
+                      @click.stop="handleDeleteMail(item.id)"
+                    >
+                      <Trash2 :size="13" />
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="expandedMailId === item.id" class="mail-item-body">
+                  <div class="mail-to-line aah-mono">收件箱：{{ item.to_addr }}</div>
+                  <pre class="mail-body-pre">{{ item.body_text }}</pre>
+                  <div v-if="item.attachments?.length" class="mail-att-list">
+                    <span v-for="(a, idx) in item.attachments" :key="idx" class="aah-badge">
+                      📎 {{ a.filename }} ({{ Math.max(1, Math.round((a.size || 0) / 1024)) }} KB)
+                    </span>
+                  </div>
+                </div>
+              </article>
             </div>
           </section>
 
-          <!-- 站内发信（Resend API，免费 3,000 封/月） -->
-          <section class="aah-card section-card">
+          <!-- Sub-tab B: 写邮件（支持直接粘贴截图自动转内联 cid: 附件） -->
+          <section v-else-if="mailSubTab === 'compose'" class="aah-card section-card">
             <div class="section-head">
               <div class="section-title">
                 <Send :size="18" class="text-indigo" />
@@ -1036,14 +1237,14 @@ watch(isSiteAdmin, async (allowed) => {
                 class="aah-badge"
                 :class="mailSendEnabled ? 'aah-badge-emerald' : 'aah-badge-amber'"
               >
-                {{ mailSendEnabled ? `已就绪 · ${mailFrom}` : '待配置 Resend' }}
+                {{ mailSendEnabled ? `发件人: ${mailFrom}` : '待配置 Resend' }}
               </span>
             </div>
 
             <div v-if="!mailSendEnabled" class="aah-alert aah-alert-amber msg-box">
               <Info :size="17" class="shrink-icon" />
               <div>
-                在 Cloudflare Pages 环境变量中填入免费的 <code>RESEND_API_KEY</code>（Resend 免费版每月 3,000 封）与发件人 <code>MAIL_FROM</code>（如 <code>Archive-At-Home &lt;admin@archive-at-home.org&gt;</code>）即可在站内直接发信。
+                在 Cloudflare Pages 环境变量中填入免费的 <code>RESEND_API_KEY</code> 与发件人 <code>MAIL_FROM</code>（如 <code>support@archive-at-home.org</code>）即可发信。
               </div>
             </div>
 
@@ -1082,14 +1283,17 @@ watch(isSiteAdmin, async (allowed) => {
               </div>
 
               <div class="form-field">
-                <label>邮件正文</label>
-                <textarea
-                  v-model="mailBody"
-                  rows="8"
-                  class="aah-input mail-textarea"
-                  placeholder="输入邮件内容…（也可在「节点签名」页签完名后一键填充志愿者配置模板）"
-                  required
-                ></textarea>
+                <label class="editor-label">
+                  <span>邮件正文（支持 Ctrl+V 直接粘贴截图，发送时自动转为内联图片附件）</span>
+                  <ImagePlus :size="14" class="text-indigo" />
+                </label>
+                <div
+                  ref="mailEditorRef"
+                  class="rich-editor"
+                  contenteditable="true"
+                  data-placeholder="输入正文内容，或直接 Ctrl+V 粘贴图片…"
+                  @paste="handleEditorPaste"
+                ></div>
               </div>
 
               <div class="mail-footer">
@@ -1100,6 +1304,64 @@ watch(isSiteAdmin, async (allowed) => {
                 </button>
               </div>
             </form>
+          </section>
+
+          <!-- Sub-tab C: 发信记录（汇总 Web 与 Telegram 两个渠道，含真实报错原因） -->
+          <section v-else class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Mail :size="18" class="text-amber" />
+                <h2>发信记录（Web + Telegram）</h2>
+              </div>
+              <span class="aah-badge">最近 {{ outboxList.length }} 条</span>
+            </div>
+
+            <div v-if="!outboxList.length" class="empty-nodes">
+              <Mail :size="28" />
+              <p>暂无发信记录</p>
+            </div>
+
+            <div v-else class="mail-list">
+              <article v-for="item in outboxList" :key="item.id" class="mail-item">
+                <div
+                  class="mail-item-head"
+                  @click="expandedMailId = expandedMailId === item.id ? '' : item.id"
+                >
+                  <div class="mail-item-main">
+                    <div class="mail-subject">{{ item.subject }}</div>
+                    <div class="mail-meta aah-mono">
+                      <span>收件人: {{ item.to_addr }}</span>
+                      <span>· {{ formatUnixTime(item.created_at) }}</span>
+                    </div>
+                  </div>
+                  <div class="mail-item-badges">
+                    <span class="aah-badge aah-badge-indigo">{{ item.source }}</span>
+                    <span
+                      class="aah-badge"
+                      :class="item.status === 'sent' ? 'aah-badge-emerald' : 'aah-badge-rose'"
+                    >
+                      {{ item.status === 'sent' ? '发送成功' : '发送失败' }}
+                    </span>
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-danger btn-sm"
+                      title="删除记录"
+                      @click.stop="handleDeleteMail(item.id)"
+                    >
+                      <Trash2 :size="13" />
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="expandedMailId === item.id || item.error_message" class="mail-item-body">
+                  <div v-if="item.error_message" class="aah-alert aah-alert-rose err-inline">
+                    <AlertCircle :size="15" class="shrink-icon" />
+                    <span>失败原因：{{ item.error_message }}</span>
+                  </div>
+                  <pre v-if="expandedMailId === item.id" class="mail-body-pre">{{ item.body_text }}</pre>
+                </div>
+              </article>
+            </div>
           </section>
         </template>
       </template>
@@ -1471,6 +1733,151 @@ watch(isSiteAdmin, async (allowed) => {
 .mail-footer {
   display: flex;
   justify-content: flex-end;
+}
+
+.mail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.mail-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mail-item {
+  border-radius: 14px;
+  background: rgba(2, 6, 23, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  overflow: hidden;
+}
+
+.mail-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.mail-item-head:hover {
+  background: rgba(30, 41, 59, 0.45);
+}
+
+.mail-item-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.mail-subject {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+  margin-bottom: 4px;
+}
+
+.mail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.mail-item-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mail-item-body {
+  padding: 14px 16px 16px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mail-to-line {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.mail-body-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  color: #e2e8f0;
+  font-family: var(--vp-font-family-base);
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mail-att-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.err-inline {
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.editor-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rich-editor {
+  min-height: 220px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(2, 6, 23, 0.72);
+  color: #f8fafc;
+  font-size: 14px;
+  line-height: 1.65;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.rich-editor:focus {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+}
+
+.rich-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #64748b;
+}
+
+.rich-editor :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 8px 0;
+  display: block;
 }
 
 .empty-nodes {
