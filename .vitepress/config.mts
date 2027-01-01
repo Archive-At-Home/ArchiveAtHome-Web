@@ -56,6 +56,7 @@ export default defineConfig({
     nav: [
       { text: '首页', link: '/' },
       { text: '状态', link: '/stats', activeMatch: '^/stats' },
+      { text: '合作伙伴', link: '/partners', activeMatch: '^/partners' },
       { text: '文档', link: '/docs/guide/overview', activeMatch: '^/docs/guide/' },
       { text: 'API', link: '/docs/api/server', activeMatch: '^/docs/api/' },
       { text: '工具箱', link: '/tools', activeMatch: '^/tools' },

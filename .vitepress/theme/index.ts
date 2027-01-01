@@ -7,6 +7,7 @@ import ToolsPage from './components/ToolsPage.vue'
 import StatsPage from './components/StatsPage.vue'
 import AccountPage from './components/AccountPage.vue'
 import AdminPage from './components/AdminPage.vue'
+import PartnersPage from './components/PartnersPage.vue'
 import NavAuthButton from './components/NavAuthButton.vue'
 import AnalyticsTracker from './components/AnalyticsTracker.vue'
 import './style.css'
@@ -27,6 +28,7 @@ const theme: Theme = {
     ctx.app.component('StatsPage', StatsPage)
     ctx.app.component('AccountPage', AccountPage)
     ctx.app.component('AdminPage', AdminPage)
+    ctx.app.component('PartnersPage', PartnersPage)
   },
 }
 
