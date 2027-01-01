@@ -10,20 +10,79 @@ Archive-at-Home 志愿工作节点负责通过 WebSocket 接入中控平台并�
 
 提供以下两个官方镜像源（均支持 `linux/amd64` 与 `linux/arm64`，免登录直接拉取）：
 
-| 镜像源 | 镜像地址 | 适用场景 |
+| 镜像源 | 镜像地址 | 说明 |
 | --- | --- | --- |
-| **Docker Hub** | `1235789gzy1/archive-at-home-node:latest` | 通用 / NAS 面板搜索 `archive-at-home-node` |
-| **GHCR** | `ghcr.io/archive-at-home/archive-at-home/node:latest` | GitHub 官方源（同步发布 `:0.8.0` 等语义版本） |
+| **Docker Hub** | `1235789gzy1/archive-at-home-node:latest` | 通用 / 爱快 / NAS 面板可搜 `archive-at-home-node` |
+| **GHCR** | `ghcr.io/archive-at-home/archive-at-home/node:latest` | GitHub 官方源（同步发布 `:0.8.2` 等语义版本） |
 
-## 快速开始
+## 1. 获取节点凭证
 
-### 1. 获取节点凭证
-
-联系平台管理员（或发送邮件至 `support@archive-at-home.org`）获取：
+联系平台管理员（或发邮件至 `support@archive-at-home.org`）获取：
 - `node.id`：节点唯一 ID
 - `node.signature`：ED25519 签名（Base64，节点无需持有私钥）
 
-### 2. 准备配置文件 `config.yaml`
+## 2. 三种启动方式（任选其一）
+
+### 方式一：单目录挂载（爱快 / 群晖 / 飞牛最推荐）
+
+只需将宿主机任意目录映射到容器 **`/data`**（如 `./data:/data`）。首次启动会自动生成 **`/data/config.yaml`** 模板并静默等待（不崩溃重启），编辑填入凭证与代理保存后 **10 秒内自动上线**，数据库 `db.db` 也在同一目录持久化。
+
+```yaml
+services:
+  node:
+    image: 1235789gzy1/archive-at-home-node:latest
+    # 或 GHCR：ghcr.io/archive-at-home/archive-at-home/node:latest
+    container_name: aah-node
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    ports:
+      - "8090:8090"  # 可选：本地监控面板
+```
+
+启动与升级：
+
+```bash
+docker compose up -d
+# 升级到最新版
+docker compose pull && docker compose up -d
+```
+
+> 如习惯单文件或独立配置目录挂载，容器按顺序自动查找：`/config.yaml` → `/data/config.yaml` → `/config/config.yaml` → `./data/config.yaml`（也可通过 `CONFIG_PATH` 指定）。
+
+### 方式二：纯环境变量启动（免配置文件）
+
+映射 `/data` 持久化数据库，直接在爱快 / NAS / Docker 环境变量中填写必填 3 项（及可选代理/策略参数）即可启动，无需编写 `config.yaml`：
+
+```yaml
+services:
+  node:
+    image: 1235789gzy1/archive-at-home-node:latest
+    container_name: aah-node
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    environment:
+      AAH_NODE_ID: "node-001"
+      AAH_NODE_SIGNATURE: "base64-signature"
+      AAH_EHENTAI_COOKIE: "ipb_member_id=...; ipb_pass_hash=...; igneous=..."
+      AAH_EHENTAI_PROXY: "http://192.168.1.1:7890" # 可选：仅代理 EH 请求
+      AAH_MAX_GP_COST: "-1"                        # 0=仅免费模式，-1=不限
+      AAH_GP_WILLINGNESS: "3"
+    ports:
+      - "8090:8090"
+```
+
+### 方式三：二进制运行
+
+从 [GitHub Releases](https://github.com/Archive-At-Home/archive-at-home/releases) 下载对应平台压缩包（Linux / Windows / macOS），解压后直接运行，首次启动会在同目录自动生成 `config.yaml` 模板：
+
+```bash
+./archive-at-home-node          # Linux / macOS
+archive-at-home-node.exe        # Windows
+```
+
+## 3. 配置文件模板（`config.yaml`）
 
 ```yaml
 server:
@@ -35,8 +94,8 @@ node:
 
 ehentai:
   cookie: "ipb_member_id=...; ipb_pass_hash=...; igneous=..."
-  max_gp_cost: -1            # 每日 GP 上限：-1=不限，0=仅使用免费配额（不耗 GP）
-  proxy: ""                  # 可选：仅用于访问 E-Hentai 的代理（支持 http/https/socks5/socks5h），留空直连
+  max_gp_cost: -1            # 每日 GP 上限：-1=不限，0=仅免费模式（不消耗 GP）
+  proxy: ""                  # 可选：仅代理 E-Hentai / ExHentai 及 gdata（支持 http/https/socks5/socks5h）
 
 task:
   gp_cost_willingness: 3     # GP 消耗意愿（1-5），越高越优先分配 GP 任务
@@ -48,72 +107,37 @@ dashboard:
   enabled: true
   address: ":8090"
 
-# 可选：启用节点主网页远程调参（零信任 HMAC-SHA256，仅节点主本人持有 secret）
+# 可选：节点主网页远程调参（零信任 HMAC-SHA256，仅节点主本人持有 secret）
 remote_control:
   enabled: false
-  secret: ""                 # 至少 8 位随机密钥，请勿泄露给任何人
+  secret: ""                 # 至少 8 位随机密钥，切勿泄露
+  allow_cookie_update: false # 是否允许网页签名热更新 Cookie
 ```
 
-### 3. 启动节点
+## 4. 代理与环境变量完整对照表
 
-#### 方式一：Docker / 爱快 / NAS（推荐）
+> 当同时存在 `AAH_NODE_ID`、`AAH_NODE_SIGNATURE`、`AAH_EHENTAI_COOKIE` 三个环境变量时，自动启用纯环境变量模式；使用 `config.yaml` 时，若 `ehentai.proxy` 留空也会自动读取 `AAH_EHENTAI_PROXY`。
 
-支持三种配置方式（任选其一）：
+| 环境变量 | 对应 YAML 项 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `AAH_NODE_ID` | `node.id` | *必填* | 节点唯一 ID |
+| `AAH_NODE_SIGNATURE` | `node.signature` | *必填* | ED25519 节点签名（Base64） |
+| `AAH_EHENTAI_COOKIE` | `ehentai.cookie` | *必填* | E-Hentai / ExHentai Cookie（至少含 `ipb_member_id` 与 `ipb_pass_hash`，非捐赠号建议补 `igneous`） |
+| `AAH_EHENTAI_PROXY` | `ehentai.proxy` | 空（直连） | **仅用于解析 E-Hentai / ExHentai 与 `gdata`**（不影响中控 WebSocket），支持 `http://`、`https://`、`socks5://`、`socks5h://`（可带 `user:pass@`） |
+| `AAH_SERVER_URL` | `server.url` | `wss://api.archive-at-home.org/ws` | 中控 WebSocket 地址 |
+| `AAH_MAX_GP_COST` | `ehentai.max_gp_cost` | `-1` | 每日 GP 上限；`-1` 不限，`0` 为**仅免费模式** |
+| `AAH_GP_WILLINGNESS` | `task.gp_cost_willingness` | `3` | GP 消耗意愿（`1`~`5`） |
+| `AAH_DB_PATH` | `database.path` | `/data/db.db` | SQLite 日志路径（二进制默认 `./data/db.db`） |
+| `AAH_DASHBOARD_ENABLED` | `dashboard.enabled` | `true` | 是否开启本地 Web 监控面板 |
+| `AAH_DASHBOARD_ADDR` | `dashboard.address` | `:8090` | 本地监控面板监听地址 |
+| `AAH_REMOTE_CONTROL_ENABLED` | `remote_control.enabled` | `false` | 是否开启官网 `/account` 零信任远程调参 |
+| `AAH_REMOTE_CONTROL_SECRET` | `remote_control.secret` | 空 | 节点主本地 HMAC 密钥（开启远程调参时至少 8 位） |
+| `AAH_REMOTE_CONTROL_ALLOW_COOKIE` | `remote_control.allow_cookie_update` | `false` | 是否允许网页端签名热更新 Cookie |
+| `CONFIG_PATH` | `-config` 参数 | 自动查找 | 自定义 `config.yaml` 路径 |
 
-1. **单目录挂载（爱快 / 群晖 / 飞牛最推荐）**：只需把宿主机目录映射到容器 **`/data`**。首次启动会自动生成 **`/data/config.yaml`** 模板并静默等待（不会无限报错重启），修改保存后 10 秒内自动启动！
-2. **单文件 / 配置目录挂载**：宿主机文件映射到 **`/config.yaml`**（或目录映射到 **`/config`**）。
-3. **纯环境变量（免配置文件）**：在容器面板直接填写 `AAH_NODE_ID`、`AAH_NODE_SIGNATURE`、`AAH_EHENTAI_COOKIE`（可选 `AAH_EHENTAI_PROXY`、`AAH_MAX_GP_COST`、`AAH_GP_WILLINGNESS`），仍建议映射 `/data` 持久化数据库。
+## 5. 常见问题
 
-Docker Compose 示例：
-
-```yaml
-services:
-  node:
-    # Docker Hub（可直接搜索 archive-at-home-node）
-    image: 1235789gzy1/archive-at-home-node:latest
-    # 或使用 GHCR：
-    # image: ghcr.io/archive-at-home/archive-at-home/node:latest
-    container_name: aah-node
-    restart: unless-stopped
-    volumes:
-      - ./data:/data # 首次启动自动生成 /data/config.yaml，并与 db.db 同目录持久化
-    ports:
-      - "8090:8090"  # 可选：本地监控面板
-```
-
-启动与升级：
-
-```bash
-# 启动
-docker compose up -d
-
-# 升级到最新版本
-docker compose pull && docker compose up -d
-```
-
-#### 方式二：二进制运行
-
-从 [GitHub Releases](https://github.com/Archive-At-Home/archive-at-home/releases) 下载对应平台压缩包（Linux / Windows / macOS），解压后将 `config.yaml` 置于同目录运行：
-
-```bash
-# Linux / macOS
-./archive-at-home-node
-
-# Windows
-archive-at-home-node.exe
-```
-
-## 常用配置说明
-
-- **`ehentai.cookie`**：至少包含 `ipb_member_id` 与 `ipb_pass_hash`；非捐赠账号若无法自动获取 `igneous` 请一并填入。
-- **`ehentai.max_gp_cost`**：设 `-1` 表示不限制，设 `0` 表示**仅免费模式**（只接免费配额任务，不消耗 GP）。
-- **`ehentai.proxy`**：仅用于访问 E-Hentai / ExHentai 与 `gdata` 元数据，不影响与中控的 WebSocket 连接；支持 `http://`、`https://`、`socks5://`、`socks5h://`（可带 `user:pass@`），无需配置容器全局代理。
-- **`task.gp_cost_willingness`**：`1`~`5`，数值越高在 GP 任务调度中优先级越高。
-- **`remote_control`**：开启后可在官网 [账户中心](/account) 实时远程暂停/恢复节点、切换仅免费模式或热更新 Cookie，指令由节点本地校验 HMAC 签名，平台无法代签。
-- **本地面板**：启用 `dashboard` 后访问 `http://localhost:8090` 查看连接状态、任务与 GP 统计，支持手动重连。
-
-## 常见问题
-
-- **连接 / 认证失败**：确认 `server.url` 为 `wss://api.archive-at-home.org/ws`，检查 `node.id` 与 `node.signature` 无多余空格或换行。
-- **Cookie 失效**：重新登录 E-Hentai / ExHentai 获取最新 Cookie 并更新配置重启（或通过远程调参热更新）。
-- **版本过低被拒绝**：拉取最新镜像或下载最新 Release 二进制即可。
+- **为什么推荐用 `ehentai.proxy` 而不是容器全局代理？**：`ehentai.proxy` 仅接管 E-Hentai / ExHentai 与 `gdata` 请求，与中控平台的 WebSocket 连接保持直连，不污染整个容器网络，且启动日志自动对代理密码脱敏。
+- **连接 / 认证失败**：确认 `server.url` 为 `wss://api.archive-at-home.org/ws`，检查 `node.id` 与 `node.signature` 无多余空格。
+- **Cookie 失效**：重新登录 E-Hentai / ExHentai 获取最新 Cookie 更新配置（或通过远程调参热更新）。
+- **本地面板**：启用 `dashboard` 后访问 `http://<设备IP>:8090` 查看实时连接状态、GP 统计与手动重连。
