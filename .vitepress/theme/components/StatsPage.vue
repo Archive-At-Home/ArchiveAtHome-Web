@@ -86,7 +86,7 @@ const PAGE_NAMES: Record<string, string> = {
   '/': '首页',
   '/tools': '工具与资源聚合',
   '/partners': '生态与合作伙伴',
-  '/account': '账户控制台',
+  '/account': '账户中心',
   '/stats': '全站状态与统计',
   '/admin': '平台管理后台',
   '/docs/guide/overview': '文档 · 平台概览',

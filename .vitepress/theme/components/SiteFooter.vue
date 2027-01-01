@@ -17,7 +17,7 @@ const { isSiteAdmin, canViewMonitor } = useAuthStore()
         <a href="/docs/guide/overview">使用文档</a>
         <a href="/docs/api/server">API 参考</a>
         <a href="/tools">小工具与商店</a>
-        <a href="/account">账户控制台</a>
+        <a href="/account">账户中心</a>
         <a v-if="canViewMonitor" href="/admin">{{ isSiteAdmin ? '管理后台' : '在线节点' }}</a>
         <a href="https://1235789gzy1.github.io/HV-Pocket/" target="_blank" rel="noopener noreferrer">HV Pocket</a>
         <a href="https://t.me/ArchiveAtHome" target="_blank" rel="noopener noreferrer">Telegram 频道</a>

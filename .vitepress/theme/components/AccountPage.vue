@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import {
   AlertCircle,
-  BarChart3,
   Check,
   CheckCircle2,
   Coins,
@@ -21,7 +20,6 @@ import {
   RotateCcw,
   Send,
   Settings2,
-  Shield,
   Sparkles,
   User,
 } from 'lucide-vue-next'
@@ -38,7 +36,6 @@ import {
 const {
   state,
   isLoggedIn,
-  isSiteAdmin,
   canViewMonitor,
   initAuthFromStorage,
   setApiBase,
@@ -488,7 +485,7 @@ onMounted(async () => {
           <!-- Tab 2: API Key -->
           <form v-else class="tab-panel" @submit.prevent="handleApiKeyLogin">
             <p class="panel-desc">
-              如果您已通过 Telegram Bot 或其他方式获得 API Key（以 <code>sk-</code> 开头），可直接粘贴以登录控制台。
+              如果您已通过 Telegram Bot 或其他方式获得 API Key（以 <code>sk-</code> 开头），可直接粘贴以登录账户中心。
             </p>
             <div class="form-field">
               <label>API Key</label>
@@ -556,16 +553,6 @@ onMounted(async () => {
           </div>
 
           <div class="dash-actions">
-            <template v-if="canViewMonitor">
-              <a href="/stats" class="aah-btn aah-btn-secondary">
-                <BarChart3 :size="15" />
-                <span>访客统计</span>
-              </a>
-              <a href="/admin" class="aah-btn aah-btn-secondary">
-                <Shield :size="15" />
-                <span>{{ isSiteAdmin ? '管理后台' : '在线节点' }}</span>
-              </a>
-            </template>
             <button type="button" class="aah-btn aah-btn-danger" @click="logoutUser">
               <LogOut :size="15" />
               <span>退出登录</span>

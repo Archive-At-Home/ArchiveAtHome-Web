@@ -983,12 +983,12 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
               <span>当前登录账号无权访问此页面。</span>
             </div>
             <a href="/account" class="aah-btn aah-btn-secondary submit-btn">
-              <span>返回账户控制台</span>
+              <span>返回账户中心</span>
             </a>
           </template>
           <template v-else>
             <p class="token-tip">
-              请先前往账户控制台完成登录。
+              请先前往账户中心完成登录。
             </p>
             <a href="/account" class="aah-btn aah-btn-telegram submit-btn">
               <Send :size="16" />

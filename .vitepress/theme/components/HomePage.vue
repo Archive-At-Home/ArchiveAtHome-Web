@@ -94,8 +94,8 @@ const paths = [
     icon: UserCheck,
     tag: '普通用户',
     title: '登录即用，在线解析',
-    desc: '使用 Telegram 一键登录获取专属 API Key，在网页控制台直接粘贴画廊链接即可获取高速归档下载。',
-    cta: '进入控制台',
+    desc: '使用 Telegram 或 Google 一键登录获取专属 API Key，在网页账户中心直接粘贴画廊链接即可获取高速归档下载。',
+    cta: '进入账户中心',
     link: '/account',
   },
   {
@@ -136,7 +136,7 @@ const paths = [
         <div class="hero-actions">
           <a href="/account" class="aah-btn aah-btn-primary hero-btn-lg">
             <Archive :size="18" />
-            <span>{{ isLoggedIn ? '进入账户控制台' : '登录 / 注册账户' }}</span>
+            <span>{{ isLoggedIn ? '进入账户中心' : '登录 / 注册账户' }}</span>
             <ArrowRight :size="16" />
           </a>
           <a href="/docs/guide/overview" class="aah-btn aah-btn-secondary hero-btn-lg">
@@ -211,7 +211,7 @@ const paths = [
       <div class="section-head">
         <span class="aah-badge aah-badge-emerald">核心特性</span>
         <h2>为稳定、透明、低门槛归档而设计</h2>
-        <p>整合官网、文档中心、交互式 API 与账户控制台，一站式完成从接入到日常使用。</p>
+        <p>整合官网、文档中心、交互式 API 与个人账户中心，一站式完成从接入到日常使用。</p>
       </div>
 
       <div class="feature-grid">

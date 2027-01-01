@@ -22,7 +22,7 @@ onMounted(() => {
       <span>{{ isSiteAdmin ? '管理' : '节点' }}</span>
     </a>
 
-    <a v-if="isLoggedIn" href="/account" class="nav-auth-pill logged-in" title="前往账户控制台">
+    <a v-if="isLoggedIn" href="/account" class="nav-auth-pill logged-in" title="前往个人账户中心">
       <span class="nav-avatar">
         <User :size="13" />
       </span>

@@ -60,7 +60,6 @@ export default defineConfig({
       { text: '文档', link: '/docs/guide/overview', activeMatch: '^/docs/guide/' },
       { text: 'API', link: '/docs/api/server', activeMatch: '^/docs/api/' },
       { text: '工具箱', link: '/tools', activeMatch: '^/tools' },
-      { text: '控制台', link: '/account', activeMatch: '^/account' },
     ],
     sidebar: {
       '/docs/': [

@@ -1,6 +1,6 @@
 ---
 layout: page
-title: 账户控制台
+title: 账户中心
 sidebar: false
 aside: false
 footer: false
