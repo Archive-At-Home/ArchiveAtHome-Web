@@ -844,6 +844,33 @@ export async function adminSetUserLevel(
   })
 }
 
+export type DefenseMode = 'off' | 'conservative' | 'aggressive'
+
+export interface DefenseModeState {
+  mode: DefenseMode
+  updated_by: string | null
+  updated_at: number | null
+  downgraded_count?: number
+}
+
+export async function adminGetDefenseMode(): Promise<DefenseModeState> {
+  return await requestAdmin<DefenseModeState>('defense-mode', { method: 'GET' })
+}
+
+export async function adminSetDefenseMode(
+  mode: DefenseMode
+): Promise<DefenseModeState & { ok: boolean }> {
+  const actor = state.user?.telegram_id
+    ? `tg:${state.user.telegram_id}`
+    : state.user?.email
+      ? `email:${state.user.email}`
+      : 'web:admin'
+  return await requestAdmin<DefenseModeState & { ok: boolean }>('defense-mode', {
+    method: 'PUT',
+    body: JSON.stringify({ mode, updated_by: actor }),
+  })
+}
+
 export async function adminSetUserBalance(
   userId: string,
   mode: 'full' | 'zero' | 'set' = 'full',
@@ -1511,6 +1538,8 @@ export function useAuthStore() {
     adminSetUserStatus,
     adminSetUserLevel,
     adminSetUserBalance,
+    adminGetDefenseMode,
+    adminSetDefenseMode,
     adminSignNode,
     adminGetMailConfig,
     adminSendMail,

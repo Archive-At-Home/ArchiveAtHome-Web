@@ -35,6 +35,8 @@ import {
 import SiteFooter from './SiteFooter.vue'
 import {
   type AdminHealthResponse,
+  type DefenseMode,
+  type DefenseModeState,
   type MailMessageRecord,
   type NodeBindingItem,
   type NodeNotificationRecordItem,
@@ -64,6 +66,8 @@ const {
   adminSetUserStatus,
   adminSetUserLevel,
   adminSetUserBalance,
+  adminGetDefenseMode,
+  adminSetDefenseMode,
   adminSignNode,
   adminGetMailConfig,
   adminSendMail,
@@ -151,6 +155,11 @@ const editLevel = ref<number>(0)
 const savingStatus = ref(false)
 const savingLevel = ref(false)
 const savingBalance = ref(false)
+
+// Defense mode (off / conservative / aggressive)
+const defenseState = ref<DefenseModeState>({ mode: 'off', updated_by: null, updated_at: null })
+const loadingDefense = ref(false)
+const savingDefense = ref(false)
 
 // Node ED25519 Signing & TG Bindings
 const signNodeIdInput = ref('')
@@ -516,6 +525,57 @@ async function handleQuickStatus(nextStatus: 'active' | 'banned') {
   if (!targetProfile.value) return
   editStatus.value = nextStatus
   await handleUpdateStatus()
+}
+
+async function handleForceDowngradeLite() {
+  if (!targetProfile.value) return
+  editLevel.value = -1
+  await handleUpdateLevel()
+}
+
+async function loadDefenseMode() {
+  if (!isSiteAdmin.value) return
+  loadingDefense.value = true
+  try {
+    defenseState.value = await adminGetDefenseMode()
+  } catch {
+    // ignore if backend not configured
+  } finally {
+    loadingDefense.value = false
+  }
+}
+
+async function handleSwitchDefenseMode(nextMode: DefenseMode) {
+  if (nextMode === 'aggressive') {
+    const confirmed = window.confirm(
+      '⚠️ 确定要开启【激进防御模式】吗？\n\n' +
+        '• 将立即把所有非豁免账户永久降级为 Lv.-1（1 日配额），不可自动恢复！\n' +
+        '• 频道助推用户、节点提供者及以上权限组不受影响（自动豁免）。'
+    )
+    if (!confirmed) return
+  }
+  savingDefense.value = true
+  adminError.value = ''
+  adminNotice.value = ''
+  try {
+    const res = await adminSetDefenseMode(nextMode)
+    defenseState.value = {
+      mode: res.mode,
+      updated_by: res.updated_by,
+      updated_at: res.updated_at,
+    }
+    if (nextMode === 'off') {
+      adminNotice.value = '防御模式已关闭，平台已恢复正常配额策略。'
+    } else if (nextMode === 'conservative') {
+      adminNotice.value = '已开启【保守防御模式】：当月新注册账号自动压至 Lv.-1（1 日配额），次月自动恢复（助推与节点提供者及以上豁免）。'
+    } else {
+      adminNotice.value = `已开启【激进防御模式】：已将 ${formatNumber(res.downgraded_count)} 个非豁免账户降级为 Lv.-1（不可自动恢复，助推与节点提供者及以上豁免）。`
+    }
+  } catch (err: any) {
+    adminError.value = err?.message || '切换防御模式失败'
+  } finally {
+    savingDefense.value = false
+  }
 }
 
 async function handleResetBalance(mode: 'full' | 'zero') {
@@ -1130,6 +1190,7 @@ onMounted(async () => {
       loadNodeBindings(),
       loadMailConfig(),
       loadEcosystemData(),
+      loadDefenseMode(),
       isRootTgAdmin.value ? loadNodeNotifications() : Promise.resolve(),
     ])
   } else if (canViewMonitor.value) {
@@ -1146,6 +1207,7 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
       loadNodeBindings(),
       loadMailConfig(),
       loadEcosystemData(),
+      loadDefenseMode(),
       rootAdmin ? loadNodeNotifications() : Promise.resolve(),
     ])
   } else if (monitor) {
@@ -1643,6 +1705,71 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
             </div>
           </section>
 
+          <!-- 平台防御模式（管理员可用，与登录 Bot 双向实时同步） -->
+          <section v-if="isSiteAdmin" class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Shield :size="18" class="text-amber" />
+                <h2>平台防御模式</h2>
+              </div>
+              <span
+                class="aah-badge"
+                :class="
+                  defenseState.mode === 'aggressive'
+                    ? 'aah-badge-rose'
+                    : defenseState.mode === 'conservative'
+                      ? 'aah-badge-amber'
+                      : 'aah-badge-emerald'
+                "
+              >
+                {{
+                  defenseState.mode === 'aggressive'
+                    ? '🔴 激进防御中'
+                    : defenseState.mode === 'conservative'
+                      ? '🟡 保守防御中'
+                      : '🟢 正常模式（未开启）'
+                }}
+              </span>
+            </div>
+
+            <p class="section-desc">
+              遭遇异常刷量或节点池告急时可一键启用。<strong>频道助推用户、节点提供者及以上权限组全程自动豁免</strong>，与登录 Bot 管理控制台共享状态实时同步。
+              <br />
+              • <strong>保守模式</strong>：当月注册的账号配额统一压至 <code>Lv.-1</code>（1 日配额 86,400），<strong>次月自动恢复</strong>；<br />
+              • <strong>激进模式</strong>：立即将所有非豁免账户永久降级为 <code>Lv.-1</code>，<strong>不可自动恢复</strong>。
+            </p>
+
+            <div class="notify-filter-btns">
+              <button
+                type="button"
+                class="aah-btn btn-sm"
+                :class="defenseState.mode === 'off' ? 'aah-btn-primary' : 'aah-btn-secondary'"
+                :disabled="savingDefense || defenseState.mode === 'off'"
+                @click="handleSwitchDefenseMode('off')"
+              >
+                <Loader2 v-if="savingDefense" :size="13" class="spin" />
+                <span>🟢 关闭防御（正常）</span>
+              </button>
+              <button
+                type="button"
+                class="aah-btn btn-sm"
+                :class="defenseState.mode === 'conservative' ? 'aah-btn-primary' : 'aah-btn-secondary'"
+                :disabled="savingDefense || defenseState.mode === 'conservative'"
+                @click="handleSwitchDefenseMode('conservative')"
+              >
+                <span>🟡 开启保守防御（当月新号 Lv.-1）</span>
+              </button>
+              <button
+                type="button"
+                class="aah-btn aah-btn-danger btn-sm"
+                :disabled="savingDefense"
+                @click="handleSwitchDefenseMode('aggressive')"
+              >
+                <span>🔴 开启激进防御（全员降 Lv.-1）</span>
+              </button>
+            </div>
+          </section>
+
           <section v-if="isSiteAdmin" class="aah-card section-card">
             <div class="section-head">
               <div class="section-title">
@@ -1765,6 +1892,14 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
                   @click="handleResetBalance('zero')"
                 >
                   <span>清零配额</span>
+                </button>
+                <button
+                  type="button"
+                  class="aah-btn aah-btn-secondary btn-sm"
+                  :disabled="savingLevel || targetProfile.user.level === -1"
+                  @click="handleForceDowngradeLite"
+                >
+                  <span>⬇️ 强降 Lv.-1（1 日配额）</span>
                 </button>
                 <button
                   v-if="targetProfile.user.status !== 'banned'"

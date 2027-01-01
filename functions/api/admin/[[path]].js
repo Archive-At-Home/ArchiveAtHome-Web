@@ -7,6 +7,7 @@ import {
 // 仅允许转发明确的管理 API 路径，防止任意路径代理
 const ALLOWED_PATH_PATTERNS = [
   /^health$/,
+  /^defense-mode$/,
   /^users\/[^/]+$/,
   /^users\/by-telegram\/[^/]+$/,
   /^users\/[^/]+\/status$/,
