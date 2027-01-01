@@ -8,6 +8,7 @@ import {
 const ALLOWED_PATH_PATTERNS = [
   /^health$/,
   /^users\/[^/]+$/,
+  /^users\/by-telegram\/[^/]+$/,
   /^users\/[^/]+\/status$/,
   /^users\/[^/]+\/level$/,
 ]
