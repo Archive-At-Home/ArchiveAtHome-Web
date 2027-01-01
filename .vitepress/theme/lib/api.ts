@@ -1369,6 +1369,61 @@ export async function adminDeleteNodeBinding(
   )
 }
 
+export interface NodeNotificationRecordItem {
+  id: string
+  node_id: string
+  owner_tg_id: string
+  title: string | null
+  message: string
+  include_release_btn: number
+  status: 'sent' | 'pending' | 'failed' | string
+  error_message: string | null
+  sent_by: string | null
+  created_at: number
+  delivered_at: number | null
+}
+
+export interface NotifyNodesResultItem {
+  node_id: string
+  owner_tg_id: string | null
+  owner_label: string | null
+  status: 'sent' | 'pending' | 'unbound' | 'failed'
+  error?: string | null
+}
+
+export interface NotifyNodesResponse {
+  ok: boolean
+  sent: number
+  pending: number
+  unbound: number
+  failed: number
+  results: NotifyNodesResultItem[]
+}
+
+export async function adminGetNodeNotifications(): Promise<{
+  ok: boolean
+  db_enabled: boolean
+  bot_connected: boolean
+  notifications: NodeNotificationRecordItem[]
+}> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson('/api/admin/notify-nodes', { method: 'GET' }, state.apiKey)
+}
+
+export async function adminNotifyNodes(payload: {
+  node_ids: string[]
+  title?: string
+  message: string
+  include_release_btn?: boolean
+}): Promise<NotifyNodesResponse> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson<NotifyNodesResponse>(
+    '/api/admin/notify-nodes',
+    { method: 'POST', body: JSON.stringify(payload) },
+    state.apiKey
+  )
+}
+
 export async function adminDeletePartnerBot(clientId: string): Promise<{ ok: boolean }> {
   if (!state.apiKey) throw new Error('请先登录管理员账号')
   return await requestJson(
@@ -1445,6 +1500,8 @@ export function useAuthStore() {
     adminSuggestNodeId,
     adminSaveNodeBinding,
     adminDeleteNodeBinding,
+    adminGetNodeNotifications,
+    adminNotifyNodes,
     getMyNodes,
     updateMyNodeOverride,
     sendMyNodeRemoteConfig,

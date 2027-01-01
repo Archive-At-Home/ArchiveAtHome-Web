@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   AlertCircle,
   BarChart3,
+  Bell,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -36,7 +37,9 @@ import {
   type AdminHealthResponse,
   type MailMessageRecord,
   type NodeBindingItem,
+  type NodeNotificationRecordItem,
   type NodeSignResult,
+  type NotifyNodesResultItem,
   type PartnerBotItem,
   type RedeemCodeItem,
   type SiteRoleItem,
@@ -80,6 +83,8 @@ const {
   adminSuggestNodeId,
   adminSaveNodeBinding,
   adminDeleteNodeBinding,
+  adminGetNodeNotifications,
+  adminNotifyNodes,
 } = useAuthStore()
 
 // Workspace active tab
@@ -172,6 +177,158 @@ const nodeBindingMap = computed(() => {
   for (const b of nodeBindings.value) m.set(b.node_id, b)
   return m
 })
+
+// Node owner notifications via @ArchiveAtHome_Loginbot (CF Root Admin only)
+const LATEST_NODE_VERSION = 'v0.8.0'
+const notifyPanelRef = ref<HTMLElement | null>(null)
+const selectedNotifyNodes = ref<string[]>([])
+const notifyTitle = ref('🚀 节点版本升级提醒')
+const notifyMessage = ref('')
+const notifyIncludeRelease = ref(true)
+const sendingNotify = ref(false)
+const notifyResults = ref<NotifyNodesResultItem[]>([])
+const notifyHistory = ref<NodeNotificationRecordItem[]>([])
+const loadingNotifyHistory = ref(false)
+const notifyBotConnected = ref<boolean | null>(null)
+
+const notifiableNodes = computed(() => {
+  const onlineMap = health.value?.nodes || {}
+  const list = nodeBindings.value.map((b) => {
+    const live = onlineMap[b.node_id]
+    return {
+      node_id: b.node_id,
+      note: b.note || b.owner_name || (b.owner_username ? `@${b.owner_username}` : `TG ${b.owner_tg_id}`),
+      owner_tg_id: b.owner_tg_id,
+      owner_username: b.owner_username,
+      online: Boolean(live),
+      version: live?.version || '',
+    }
+  })
+  return list.sort((a, b) => {
+    if (a.online !== b.online) return a.online ? -1 : 1
+    return a.node_id.localeCompare(b.node_id)
+  })
+})
+
+function normalizeVer(v?: string | null) {
+  return String(v || '').trim().replace(/^v/i, '')
+}
+
+function isOutdatedVersion(v?: string | null) {
+  const cur = normalizeVer(v)
+  if (!cur) return false
+  return cur !== normalizeVer(LATEST_NODE_VERSION)
+}
+
+function toggleNotifyNode(nodeId: string) {
+  const idx = selectedNotifyNodes.value.indexOf(nodeId)
+  if (idx >= 0) {
+    selectedNotifyNodes.value.splice(idx, 1)
+  } else {
+    selectedNotifyNodes.value.push(nodeId)
+  }
+}
+
+function selectAllOnlineBoundNodes() {
+  selectedNotifyNodes.value = notifiableNodes.value
+    .filter((n) => n.online)
+    .map((n) => n.node_id)
+}
+
+function selectAllBoundNodes() {
+  selectedNotifyNodes.value = notifiableNodes.value.map((n) => n.node_id)
+}
+
+function selectOutdatedOnlineNodes() {
+  selectedNotifyNodes.value = notifiableNodes.value
+    .filter((n) => n.online && isOutdatedVersion(n.version))
+    .map((n) => n.node_id)
+}
+
+function clearNotifySelection() {
+  selectedNotifyNodes.value = []
+}
+
+function applyNotifyTemplate(kind: 'upgrade' | 'check' | 'maintenance') {
+  if (kind === 'upgrade') {
+    notifyTitle.value = `🚀 节点新版本 ${LATEST_NODE_VERSION} 升级提醒`
+    notifyMessage.value =
+      `Archive-At-Home 节点程序已发布 ${LATEST_NODE_VERSION}，新增节点主网页远程调参、GDATA 故障转移以及多架构官方 Docker 镜像支持。\n\n` +
+      `• Docker 用户：拉取 ghcr.io/archive-at-home/node:latest 并重启容器即可升级；\n` +
+      `• 二进制用户：点击下方按钮前往 GitHub Release 下载对应平台最新版本替换即可。\n\n` +
+      `感谢您长期贡献节点算力与带宽！`
+    notifyIncludeRelease.value = true
+  } else if (kind === 'check') {
+    notifyTitle.value = '⚠️ 节点状态检查提醒'
+    notifyMessage.value =
+      `检测到您的节点当前状态异常（可能出现离线、Cookie 失效或配额耗尽），方便时请查看节点运行日志或在官网账户中心检查节点状态，如有需要协助请随时联系管理员。`
+    notifyIncludeRelease.value = false
+  } else {
+    notifyTitle.value = '🔧 平台运维通知'
+    notifyMessage.value =
+      `Archive-At-Home 平台即将进行例行维护升级，期间节点可能会出现短暂重连，无需手动干预，恢复后将自动重连。感谢理解与支持！`
+    notifyIncludeRelease.value = false
+  }
+}
+
+async function quickNotifySingleNode(nodeId: string) {
+  if (!selectedNotifyNodes.value.includes(nodeId)) {
+    selectedNotifyNodes.value = [nodeId]
+  }
+  await nextTick()
+  notifyPanelRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+async function loadNodeNotifications() {
+  if (!isRootTgAdmin.value) return
+  loadingNotifyHistory.value = true
+  try {
+    const res = await adminGetNodeNotifications()
+    notifyBotConnected.value = res.bot_connected
+    notifyHistory.value = res.notifications || []
+  } catch {
+    // ignore
+  } finally {
+    loadingNotifyHistory.value = false
+  }
+}
+
+async function handleSendNodeNotifications() {
+  adminError.value = ''
+  adminNotice.value = ''
+  notifyResults.value = []
+
+  if (!selectedNotifyNodes.value.length) {
+    adminError.value = '请先勾选至少一个已绑定节点'
+    return
+  }
+  if (!notifyMessage.value.trim()) {
+    adminError.value = '请填写要发送给节点主的消息内容'
+    return
+  }
+
+  sendingNotify.value = true
+  try {
+    const res = await adminNotifyNodes({
+      node_ids: selectedNotifyNodes.value,
+      title: notifyTitle.value.trim() || undefined,
+      message: notifyMessage.value.trim(),
+      include_release_btn: notifyIncludeRelease.value,
+    })
+    notifyResults.value = res.results || []
+    const parts: string[] = []
+    if (res.sent > 0) parts.push(`已实时送达 ${res.sent} 台`)
+    if (res.pending > 0) parts.push(`挂起待发 ${res.pending} 台（对方启用登录 Bot 后立即送达）`)
+    if (res.unbound > 0) parts.push(`未绑定 ${res.unbound} 台`)
+    if (res.failed > 0) parts.push(`发送失败 ${res.failed} 台`)
+    adminNotice.value = `通过 @ArchiveAtHome_Loginbot 发送完成：${parts.join('，') || '无目标'}`
+    await loadNodeNotifications()
+  } catch (err: any) {
+    adminError.value = err?.message || '通过登录 Bot 发送通知失败'
+  } finally {
+    sendingNotify.value = false
+  }
+}
 
 // Mail center
 const WEBMAIL_STORAGE_KEY = 'aah_admin_webmail_url'
@@ -938,17 +1095,29 @@ onMounted(async () => {
   initAuthFromStorage()
   if (isSiteAdmin.value) {
     if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
-    await Promise.all([refreshHealth(), loadNodeBindings(), loadMailConfig(), loadEcosystemData()])
+    await Promise.all([
+      refreshHealth(),
+      loadNodeBindings(),
+      loadMailConfig(),
+      loadEcosystemData(),
+      isRootTgAdmin.value ? loadNodeNotifications() : Promise.resolve(),
+    ])
   } else if (canViewMonitor.value) {
     activeTab.value = 'overview'
     await Promise.all([refreshHealth(), loadNodeBindings()])
   }
 })
 
-watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
+watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, monitor]) => {
   if (admin) {
     if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
-    await Promise.all([refreshHealth(), loadNodeBindings(), loadMailConfig(), loadEcosystemData()])
+    await Promise.all([
+      refreshHealth(),
+      loadNodeBindings(),
+      loadMailConfig(),
+      loadEcosystemData(),
+      rootAdmin ? loadNodeNotifications() : Promise.resolve(),
+    ])
   } else if (monitor) {
     activeTab.value = 'overview'
     await Promise.all([refreshHealth(), loadNodeBindings()])
@@ -1191,7 +1360,12 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
             </div>
 
             <div v-else class="nodes-grid">
-              <div v-for="node in nodeList" :key="node.id" class="node-item">
+              <div
+                v-for="node in nodeList"
+                :key="node.id"
+                class="node-item"
+                :class="{ 'node-item-selected': isRootTgAdmin && selectedNotifyNodes.includes(node.id) }"
+              >
                 <div class="node-top">
                   <span class="node-id aah-mono" :title="node.id">{{ node.id }}</span>
                   <span
@@ -1211,10 +1385,229 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                       </template>
                     </strong>
                   </div>
-                  <div><span>版本</span><strong class="aah-mono">{{ node.version || '—' }}</strong></div>
+                  <div>
+                    <span>版本</span>
+                    <strong class="aah-mono">
+                      {{ node.version || '—' }}
+                      <span
+                        v-if="isRootTgAdmin && isOutdatedVersion(node.version)"
+                        class="outdated-pill"
+                        title="低于最新版本"
+                      >可升级</span>
+                    </strong>
+                  </div>
                   <div><span>GP 余额</span><strong class="aah-mono">{{ formatNumber(node.gp_balance) }}</strong></div>
                   <div><span>GP 意愿</span><strong class="aah-mono">{{ node.gp_cost_willingness }} / 5</strong></div>
                   <div><span>最后心跳</span><strong class="aah-mono">{{ formatDate(node.reported_at) }}</strong></div>
+                </div>
+                <div v-if="isRootTgAdmin" class="node-card-footer">
+                  <template v-if="nodeBindingMap.get(node.id)">
+                    <label class="node-select-toggle">
+                      <input
+                        type="checkbox"
+                        :checked="selectedNotifyNodes.includes(node.id)"
+                        @change="toggleNotifyNode(node.id)"
+                      />
+                      <span>{{ selectedNotifyNodes.includes(node.id) ? '已选通知' : '勾选通知' }}</span>
+                    </label>
+                    <button
+                      type="button"
+                      class="node-notify-btn"
+                      @click="quickNotifySingleNode(node.id)"
+                    >
+                      <Bell :size="13" />
+                      <span>发消息</span>
+                    </button>
+                  </template>
+                  <span v-else class="node-unbound-hint">未绑定 TG，暂不可推送</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CF 超级管理员专属：通过 @ArchiveAtHome_Loginbot 向所选节点主推送消息 -->
+          <section v-if="isRootTgAdmin" ref="notifyPanelRef" class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Bell :size="18" class="text-amber" />
+                <h2>节点运维通知（联动登录 Bot）</h2>
+              </div>
+              <div class="badge-row" style="margin: 0;">
+                <span class="aah-badge aah-badge-indigo">@ArchiveAtHome_Loginbot</span>
+                <span
+                  v-if="notifyBotConnected !== null"
+                  class="aah-badge"
+                  :class="notifyBotConnected ? 'aah-badge-emerald' : 'aah-badge-amber'"
+                >
+                  {{ notifyBotConnected ? 'Bot 通道已联动' : '未绑定 ACCOUNT_BOT' }}
+                </span>
+              </div>
+            </div>
+
+            <p class="section-desc">
+              仅限 Cloudflare 环境变量 <code>ADMIN_TG_IDS</code> 超管使用。勾选下方一个或多个已绑定节点，即可直接经由官方登录 Bot 私信节点拥有者（同一节点主名下多台节点将自动合并为一条消息，对方未启 Bot 时自动挂起待发）。
+            </p>
+
+            <div class="notify-toolbar">
+              <div class="notify-filter-btns">
+                <button type="button" class="aah-btn aah-btn-secondary btn-sm" @click="selectAllOnlineBoundNodes">
+                  全选在线已绑定
+                </button>
+                <button type="button" class="aah-btn aah-btn-secondary btn-sm" @click="selectOutdatedOnlineNodes">
+                  筛选旧版本 (&lt; {{ LATEST_NODE_VERSION }})
+                </button>
+                <button type="button" class="aah-btn aah-btn-secondary btn-sm" @click="selectAllBoundNodes">
+                  全选所有已绑定 ({{ notifiableNodes.length }})
+                </button>
+                <button
+                  v-if="selectedNotifyNodes.length"
+                  type="button"
+                  class="aah-btn aah-btn-secondary btn-sm"
+                  @click="clearNotifySelection"
+                >
+                  清空已选 ({{ selectedNotifyNodes.length }})
+                </button>
+              </div>
+            </div>
+
+            <div v-if="!notifiableNodes.length" class="empty-nodes" style="padding: 20px;">
+              <p>暂无已绑定 TG 的节点，请先前往「节点签名 (ED25519)」页为老节点补绑 TG 拥有者。</p>
+            </div>
+
+            <div v-else class="notify-chip-grid">
+              <button
+                v-for="item in notifiableNodes"
+                :key="item.node_id"
+                type="button"
+                class="notify-node-chip"
+                :class="{ selected: selectedNotifyNodes.includes(item.node_id) }"
+                @click="toggleNotifyNode(item.node_id)"
+              >
+                <span class="notify-dot" :class="item.online ? 'online' : 'offline'" />
+                <span class="notify-chip-id aah-mono">{{ item.node_id }}</span>
+                <span class="notify-chip-note">{{ item.note }}</span>
+                <span v-if="item.version" class="notify-chip-ver aah-mono">{{ item.version }}</span>
+                <span v-else class="notify-chip-ver">离线</span>
+              </button>
+            </div>
+
+            <div class="notify-templates">
+              <span class="notify-tpl-label">快捷模板：</span>
+              <button type="button" class="mode-pill active" @click="applyNotifyTemplate('upgrade')">
+                🚀 提醒升级 {{ LATEST_NODE_VERSION }}
+              </button>
+              <button type="button" class="mode-pill" @click="applyNotifyTemplate('check')">
+                ⚠️ 节点异常检查
+              </button>
+              <button type="button" class="mode-pill" @click="applyNotifyTemplate('maintenance')">
+                🔧 平台维护预告
+              </button>
+            </div>
+
+            <form class="mail-form" @submit.prevent="handleSendNodeNotifications">
+              <div class="form-field">
+                <label>通知标题</label>
+                <input
+                  v-model="notifyTitle"
+                  type="text"
+                  class="aah-input"
+                  placeholder="例如 🚀 节点新版本 v0.8.0 升级提醒"
+                  maxlength="120"
+                />
+              </div>
+
+              <div class="form-field">
+                <label>通知正文（将通过 @ArchiveAtHome_Loginbot 私信节点主）</label>
+                <textarea
+                  v-model="notifyMessage"
+                  rows="5"
+                  class="aah-input mail-textarea"
+                  placeholder="输入要通知节点拥有者的内容，或点击上方快捷模板一键填充…"
+                  maxlength="2000"
+                  required
+                />
+              </div>
+
+              <div class="notify-submit-bar">
+                <label class="check-item">
+                  <input v-model="notifyIncludeRelease" type="checkbox" />
+                  <span>附带「查看节点最新 GitHub Release」快捷按钮</span>
+                </label>
+
+                <button
+                  type="submit"
+                  class="aah-btn aah-btn-primary"
+                  :disabled="sendingNotify || !selectedNotifyNodes.length"
+                >
+                  <Loader2 v-if="sendingNotify" :size="15" class="spin" />
+                  <Send v-else :size="15" />
+                  <span>发送给已选 {{ selectedNotifyNodes.length }} 个节点</span>
+                </button>
+              </div>
+            </form>
+
+            <div v-if="notifyResults.length" class="notify-results-box">
+              <div class="notify-results-title">本次投递结果</div>
+              <div v-for="r in notifyResults" :key="r.node_id + '-' + r.status" class="notify-result-row">
+                <span
+                  class="aah-badge"
+                  :class="
+                    r.status === 'sent'
+                      ? 'aah-badge-emerald'
+                      : r.status === 'pending'
+                        ? 'aah-badge-amber'
+                        : 'aah-badge-rose'
+                  "
+                >
+                  {{
+                    r.status === 'sent'
+                      ? '已送达'
+                      : r.status === 'pending'
+                        ? '已挂起待发'
+                        : r.status === 'unbound'
+                          ? '未绑定'
+                          : '失败'
+                  }}
+                </span>
+                <code class="aah-mono">{{ r.node_id }}</code>
+                <span v-if="r.owner_label" class="eco-meta">{{ r.owner_label }}</span>
+                <span v-if="r.error" class="eco-meta">· {{ r.error }}</span>
+              </div>
+            </div>
+
+            <div v-if="notifyHistory.length" class="notify-history-box">
+              <div class="section-head" style="margin-bottom: 10px;">
+                <span class="notify-results-title" style="margin: 0;">最近发送记录（{{ notifyHistory.length }}）</span>
+                <button
+                  type="button"
+                  class="aah-btn aah-btn-secondary btn-sm"
+                  :disabled="loadingNotifyHistory"
+                  @click="loadNodeNotifications"
+                >
+                  <RefreshCw :size="12" :class="{ spin: loadingNotifyHistory }" />
+                  <span>刷新</span>
+                </button>
+              </div>
+              <div class="mail-list">
+                <div v-for="h in notifyHistory.slice(0, 10)" :key="h.id" class="eco-row-item">
+                  <div class="eco-row-main">
+                    <span
+                      class="aah-badge"
+                      :class="
+                        h.status === 'sent'
+                          ? 'aah-badge-emerald'
+                          : h.status === 'pending'
+                            ? 'aah-badge-amber'
+                            : 'aah-badge-rose'
+                      "
+                    >
+                      {{ h.status === 'sent' ? '已送达' : h.status === 'pending' ? '挂起待发' : '失败' }}
+                    </span>
+                    <strong class="aah-mono">{{ h.node_id }}</strong>
+                    <span class="eco-meta aah-mono">TG {{ h.owner_tg_id }}</span>
+                    <span class="eco-note">{{ h.title || h.message.slice(0, 40) }}</span>
+                    <span class="eco-meta aah-mono">· {{ formatUnixTime(h.created_at) }}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3252,5 +3645,204 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
   width: 15px;
   height: 15px;
   accent-color: #6366f1;
+}
+
+.node-item-selected {
+  border-color: rgba(99, 102, 241, 0.72) !important;
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.35), 0 8px 24px rgba(99, 102, 241, 0.14);
+}
+
+.outdated-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  vertical-align: middle;
+}
+
+.node-card-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.node-select-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.node-select-toggle input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: #6366f1;
+}
+
+.node-notify-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: rgba(99, 102, 241, 0.14);
+  color: #c7d2fe;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.node-notify-btn:hover {
+  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(129, 140, 248, 0.6);
+  color: #ffffff;
+}
+
+.node-unbound-hint {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.notify-toolbar {
+  margin-bottom: 12px;
+}
+
+.notify-filter-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notify-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.notify-node-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(2, 6, 23, 0.56);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.notify-node-chip:hover {
+  border-color: rgba(129, 140, 248, 0.45);
+  background: rgba(30, 41, 59, 0.72);
+}
+
+.notify-node-chip.selected {
+  border-color: rgba(99, 102, 241, 0.85);
+  background: rgba(99, 102, 241, 0.22);
+  color: #ffffff;
+}
+
+.notify-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.notify-dot.online {
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+}
+
+.notify-dot.offline {
+  background: #64748b;
+}
+
+.notify-chip-id {
+  font-weight: 700;
+}
+
+.notify-chip-note {
+  color: #94a3b8;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notify-node-chip.selected .notify-chip-note {
+  color: #e0e7ff;
+}
+
+.notify-chip-ver {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #94a3b8;
+}
+
+.notify-templates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.notify-tpl-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.notify-submit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.notify-results-box,
+.notify-history-box {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.notify-results-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-bottom: 10px;
+}
+
+.notify-result-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.45);
+  margin-bottom: 6px;
+  font-size: 12.5px;
 }
 </style>

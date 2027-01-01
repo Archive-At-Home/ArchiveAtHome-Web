@@ -136,6 +136,27 @@ export async function ensureManagementSchema(db) {
     db.prepare(
       `CREATE INDEX IF NOT EXISTS idx_node_bindings_pending ON node_bindings (owner_tg_id, delivery_status)`
     ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS node_notifications (
+        id TEXT PRIMARY KEY,
+        node_id TEXT NOT NULL,
+        owner_tg_id TEXT NOT NULL,
+        title TEXT,
+        message TEXT NOT NULL,
+        include_release_btn INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pending',
+        error_message TEXT,
+        sent_by TEXT,
+        created_at INTEGER NOT NULL,
+        delivered_at INTEGER
+      )`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_node_notifications_owner_status ON node_notifications (owner_tg_id, status)`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_node_notifications_time ON node_notifications (created_at DESC)`
+    ),
   ])
   rolesSchemaReady = true
 }
