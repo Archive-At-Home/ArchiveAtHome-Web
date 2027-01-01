@@ -81,7 +81,7 @@ const TOOL_NAMES: Record<string, string> = {
   'hv-pocket': 'HV Pocket 官网',
   'cookie-main': '里站 Cookie 主入口 (ex.xmomo.net)',
   'cookie-backup': '里站 Cookie 备用入口',
-  'xmomo-shop': 'xMomo 商店 (shop.xmomo.net)',
+  'xmomo-shop': 'xMomo 商店 (@tomomoax_bot)',
 }
 
 const PAGE_NAMES: Record<string, string> = {
