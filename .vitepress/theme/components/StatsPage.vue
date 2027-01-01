@@ -11,11 +11,9 @@ import {
   Globe,
   Info,
   Loader2,
-  Lock,
   Monitor,
   MousePointerClick,
   RefreshCw,
-  Send,
   Server,
   ShieldCheck,
   Smartphone,
@@ -33,7 +31,6 @@ import {
 
 const {
   state,
-  isLoggedIn,
   isSiteAdmin,
   canViewMonitor,
   initAuthFromStorage,
@@ -369,14 +366,18 @@ onBeforeUnmount(() => {
               <span class="pulse-dot"></span>
               <span>全站实时状态 · 自托管遥测</span>
             </span>
-            <span class="aah-badge" :class="roleTierMeta.badgeClass">
+            <span v-if="canViewMonitor" class="aah-badge" :class="roleTierMeta.badgeClass">
               <ShieldCheck :size="12" />
               <span>{{ roleTierMeta.label }}</span>
             </span>
           </div>
-          <h1 class="aah-page-title">平台运行与节点统计</h1>
+          <h1 class="aah-page-title">{{ canViewMonitor ? '平台运行与节点统计' : '平台运行状态' }}</h1>
           <p class="aah-page-desc">
-            全站解析总量与节点池状态公开透明公示；节点拥有者、特权用户与管理员登录后自动解锁单节点接单量、GP 消耗与访客分析明细。
+            {{
+              canViewMonitor
+                ? '全站解析汇总、单节点运营明细与官网访客统计。'
+                : '实时展示全站归档解析总量、成功率与服务运行概况。'
+            }}
           </p>
         </div>
 
@@ -944,26 +945,6 @@ onBeforeUnmount(() => {
           </template>
         </section>
       </template>
-
-      <!-- 普通访客 / 普通用户权限说明提示条 -->
-      <section v-else class="aah-card tier-hint-card">
-        <div class="tier-hint-main">
-          <Lock :size="18" class="text-indigo shrink-icon" />
-          <div>
-            <strong>想查看每个节点的接单量、GP 消耗与访客分析明细？</strong>
-            <p>
-              权限由低到高分级开放：<code>节点拥有者</code> → <code>特权用户</code> → <code>管理员</code> → <code>CF 固定超管</code> 登录后将自动解锁单节点明细与访客统计。
-            </p>
-          </div>
-        </div>
-        <a v-if="!isLoggedIn" href="/account" class="aah-btn aah-btn-telegram btn-sm">
-          <Send :size="14" />
-          <span>立即登录</span>
-        </a>
-        <a v-else href="/docs/guide/node" class="aah-btn aah-btn-secondary btn-sm">
-          <span>成为节点贡献者</span>
-        </a>
-      </section>
     </div>
 
     <SiteFooter />
@@ -1589,34 +1570,6 @@ onBeforeUnmount(() => {
 .v-simple-sub { font-size: 11px; color: #64748b; }
 .v-simple-right { white-space: nowrap; font-size: 12px; }
 .v-device-name { display: inline-flex; align-items: center; gap: 7px; }
-
-.tier-hint-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 18px 22px;
-  margin-bottom: 24px;
-}
-
-.tier-hint-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.tier-hint-main strong {
-  display: block;
-  font-size: 14px;
-  color: #f8fafc;
-}
-
-.tier-hint-main p {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #94a3b8;
-}
 
 .empty-box {
   display: flex;
