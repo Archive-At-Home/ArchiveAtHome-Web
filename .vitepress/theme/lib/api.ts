@@ -67,6 +67,9 @@ interface AuthState {
   initialized: boolean
   serverIsAdmin: boolean | null
   serverHasAdminToken: boolean | null
+  serverHasNodePrivateKey: boolean | null
+  serverHasMailSender: boolean | null
+  serverWebmailUrl: string
   adminToken: string
   adminVerified: boolean
 }
@@ -84,6 +87,9 @@ const state = reactive<AuthState>({
   initialized: false,
   serverIsAdmin: null,
   serverHasAdminToken: null,
+  serverHasNodePrivateKey: null,
+  serverHasMailSender: null,
+  serverWebmailUrl: '',
   adminToken: '',
   adminVerified: false,
 })
@@ -167,9 +173,15 @@ export async function checkAdminSession(): Promise<void> {
     const data = await res.json()
     state.serverIsAdmin = Boolean(data?.isAdmin)
     state.serverHasAdminToken = Boolean(data?.hasAdminToken)
+    state.serverHasNodePrivateKey = Boolean(data?.hasNodePrivateKey)
+    state.serverHasMailSender = Boolean(data?.hasMailSender)
+    state.serverWebmailUrl = String(data?.webmailUrl || '')
   } catch {
     state.serverIsAdmin = null
     state.serverHasAdminToken = null
+    state.serverHasNodePrivateKey = null
+    state.serverHasMailSender = null
+    state.serverWebmailUrl = ''
   }
 }
 
@@ -575,6 +587,51 @@ export async function adminSetUserLevel(
   })
 }
 
+export interface NodeSignResult {
+  node_id: string
+  signature: string
+  auth_token: string
+  config_yaml: string
+}
+
+export async function adminSignNode(nodeId: string): Promise<NodeSignResult> {
+  if (!state.apiKey) throw new Error('请先使用管理员 Telegram 账号登录')
+  return await requestJson<NodeSignResult>(
+    '/api/admin/sign-node',
+    {
+      method: 'POST',
+      body: JSON.stringify({ node_id: nodeId.trim() }),
+    },
+    state.apiKey
+  )
+}
+
+export async function adminGetMailConfig(): Promise<{
+  webmail_url: string
+  mail_from: string
+  send_enabled: boolean
+}> {
+  if (!state.apiKey) throw new Error('请先使用管理员 Telegram 账号登录')
+  return await requestJson('/api/admin/mail', { method: 'GET' }, state.apiKey)
+}
+
+export async function adminSendMail(payload: {
+  to: string
+  subject: string
+  text: string
+  reply_to?: string
+}): Promise<{ ok: boolean; id?: string | null; to: string[] }> {
+  if (!state.apiKey) throw new Error('请先使用管理员 Telegram 账号登录')
+  return await requestJson(
+    '/api/admin/mail',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    state.apiKey
+  )
+}
+
 export function useAuthStore() {
   const isLoggedIn = computed(() => Boolean(state.user && state.apiKey))
   const isSiteAdmin = computed(() => Boolean(isLoggedIn.value && state.serverIsAdmin === true))
@@ -607,5 +664,8 @@ export function useAuthStore() {
     adminGetUser,
     adminSetUserStatus,
     adminSetUserLevel,
+    adminSignNode,
+    adminGetMailConfig,
+    adminSendMail,
   }
 }

@@ -39,6 +39,10 @@ npm run dev
 |---|---|---|---|
 | `ADMIN_TG_IDS` | 普通文本（无需加密） | `123456789` | 管理员 Telegram ID 白名单，多人用英文逗号分隔，如 `123456789,987654321` |
 | `ADMIN_TOKEN` | 加密 Secret（推荐） | `后端的管理员 Token` | 填入后，白名单管理员 TG 登录即可免密直进 `/admin` 看节点和管用户 |
+| `NODE_PRIVATE_KEY` | 加密 Secret（可选） | `Go 64 字节 ED25519 私钥 Base64` | 填入后可在 `/admin` 一键服务端签发工作节点签名（未填也可浏览器离线签发） |
+| `ADMIN_WEBMAIL_URL` | 普通文本（可选） | `https://mail.zoho.com` | `/admin` 邮件收发面板里的快捷收件箱链接 |
+| `RESEND_API_KEY` | 加密 Secret（可选） | `re_xxxxxxxx` | Resend 发信 API Key（免费 3,000 封/月），用于 `/admin` 站内直接发信 |
+| `MAIL_FROM` | 普通文本（可选） | `Archive-At-Home <admin@archive-at-home.org>` | 站内发信的发件人地址（需在 Resend 验证域名） |
 | `AAH_API_BASE` | 普通文本（可选） | `https://api.archive-at-home.org` | 主站后端地址，不填默认指向官方地址 |
 
 ### 3. 免费统计存储绑定（Settings → Bindings，二选一，推荐 D1）

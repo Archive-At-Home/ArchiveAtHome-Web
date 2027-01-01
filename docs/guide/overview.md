@@ -83,7 +83,8 @@ https://<node>.hath.network/archive/<id>/<hash>/<key>/<flag>?start=1
 
 ## 文档入口
 
-- [Server 文档](/docs/api/server)：API 文档与接入说明。
+- [第三方 Bot 开发指南](/docs/guide/bot-dev)：一键授权接入流程、框架代码与认证 Bot 计划。
+- [Server 文档](/docs/api/server)：API 文档与在线调试。
 - [Node 文档](/docs/guide/node)：节点部署、配置与故障排查。
 
 ## 鸣谢

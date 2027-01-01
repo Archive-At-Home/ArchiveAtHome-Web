@@ -3,25 +3,37 @@ import { computed, onMounted, ref, watch } from 'vue'
 import {
   AlertCircle,
   BarChart3,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Cpu,
+  ExternalLink,
+  FileSignature,
+  Inbox,
   Info,
   KeyRound,
   Loader2,
   Lock,
   LogOut,
+  Mail,
   RefreshCw,
   Save,
   Search,
   Send,
   Server,
   Shield,
+  Sparkles,
   UserCog,
 } from 'lucide-vue-next'
 import SiteFooter from './SiteFooter.vue'
-import { type AdminHealthResponse, type UserProfile, useAuthStore } from '../lib/api'
+import {
+  type AdminHealthResponse,
+  type NodeSignResult,
+  type UserProfile,
+  useAuthStore,
+} from '../lib/api'
 
 const {
   state,
@@ -34,7 +46,13 @@ const {
   adminGetUser,
   adminSetUserStatus,
   adminSetUserLevel,
+  adminSignNode,
+  adminGetMailConfig,
+  adminSendMail,
 } = useAuthStore()
+
+// Workspace active tab
+const activeTab = ref<'overview' | 'sign' | 'mail'>('overview')
 
 // Optional manual token fallback (for local dev or before CF env ADMIN_TOKEN is filled)
 const showManualToken = ref(false)
@@ -56,6 +74,29 @@ const editStatus = ref<'active' | 'suspended' | 'banned'>('active')
 const editLevel = ref<number>(0)
 const savingStatus = ref(false)
 const savingLevel = ref(false)
+
+// Node ED25519 Signing
+const signNodeIdInput = ref('')
+const signMode = ref<'server' | 'local'>('server')
+const localPrivKey = ref('')
+const signingNode = ref(false)
+const signResult = ref<NodeSignResult | null>(null)
+const copiedTag = ref('')
+const generatedKeypair = ref<{ publicKey: string; privateKey: string } | null>(null)
+const generatingKeypair = ref(false)
+
+// Mail center
+const WEBMAIL_STORAGE_KEY = 'aah_admin_webmail_url'
+const mailFrom = ref('')
+const mailSendEnabled = ref(false)
+const webmailUrl = ref('')
+const editingWebmail = ref(false)
+const webmailInput = ref('')
+const mailTo = ref('')
+const mailReplyTo = ref('')
+const mailSubject = ref('')
+const mailBody = ref('')
+const sendingMail = ref(false)
 
 const nodeList = computed(() => {
   if (!health.value?.nodes) return []
@@ -85,6 +126,20 @@ function formatDate(iso?: string | null) {
   if (Number.isNaN(d.getTime())) return iso
   return d.toLocaleString('zh-CN')
 }
+
+async function copyValue(tag: string, text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedTag.value = tag
+    window.setTimeout(() => {
+      if (copiedTag.value === tag) copiedTag.value = ''
+    }, 1800)
+  } catch {
+    adminError.value = '复制失败，请手动选中复制'
+  }
+}
+
+// ── Nodes & Users ──
 
 async function refreshHealth() {
   if (!isSiteAdmin.value) return
@@ -197,16 +252,207 @@ async function handleUpdateLevel() {
   }
 }
 
+// ── Node ED25519 Signing (CF Secret + Local Browser WebCrypto Fallback) ──
+
+const PKCS8_PREFIX = new Uint8Array([
+  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
+  0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+])
+
+function b64ToBytes(b64: string): Uint8Array {
+  const cleaned = b64
+    .replace(/-----BEGIN [^-]+-----/g, '')
+    .replace(/-----END [^-]+-----/g, '')
+    .replace(/\s+/g, '')
+  const bin = atob(cleaned)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+function bytesToB64(bytes: Uint8Array): string {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+  return btoa(bin)
+}
+
+async function signLocallyInBrowser(privB64: string, nodeId: string): Promise<NodeSignResult> {
+  const cleanId = nodeId.trim()
+  if (!cleanId) throw new Error('请输入 Node ID')
+  if (cleanId.includes(':')) throw new Error('Node ID 不能包含冒号 (:)')
+
+  const raw = b64ToBytes(privB64)
+  let pkcs8: Uint8Array
+  if (raw.length === 48 && raw[0] === 0x30 && raw[1] === 0x2e) {
+    pkcs8 = raw
+  } else if (raw.length === 64 || raw.length === 32) {
+    pkcs8 = new Uint8Array(PKCS8_PREFIX.length + 32)
+    pkcs8.set(PKCS8_PREFIX, 0)
+    pkcs8.set(raw.slice(0, 32), PKCS8_PREFIX.length)
+  } else {
+    throw new Error(`无效私钥长度 (${raw.length} 字节)，支持 Go 64 字节私钥、32 字节种子或 48 字节 PKCS#8`)
+  }
+
+  const key = await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'Ed25519' }, false, ['sign'])
+  const sig = new Uint8Array(
+    await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(cleanId))
+  )
+  const signature = bytesToB64(sig)
+  return {
+    node_id: cleanId,
+    signature,
+    auth_token: `${cleanId}:${signature}`,
+    config_yaml: `node:\n  id: "${cleanId}"\n  signature: "${signature}"`,
+  }
+}
+
+async function handleSignNode() {
+  adminError.value = ''
+  adminNotice.value = ''
+  signResult.value = null
+
+  if (!signNodeIdInput.value.trim()) {
+    adminError.value = '请输入要签发的 Node ID（例如 node-005）'
+    return
+  }
+
+  signingNode.value = true
+  try {
+    if (signMode.value === 'server') {
+      signResult.value = await adminSignNode(signNodeIdInput.value)
+      adminNotice.value = `已通过 Cloudflare 服务端私钥为 ${signResult.value.node_id} 生成签名`
+    } else {
+      if (!localPrivKey.value.trim()) {
+        throw new Error('请粘贴 ED25519 私钥（仅在本地浏览器内存计算，绝不上传）')
+      }
+      signResult.value = await signLocallyInBrowser(localPrivKey.value, signNodeIdInput.value)
+      adminNotice.value = `已在本地浏览器离线为 ${signResult.value.node_id} 生成签名`
+    }
+  } catch (err: any) {
+    if (err?.code === 'NODE_PRIVATE_KEY_NOT_CONFIGURED' || err?.status === 503 || err?.status === 404) {
+      signMode.value = 'local'
+      adminError.value =
+        'Cloudflare 后台尚未配置 NODE_PRIVATE_KEY，已自动为你切换到「本地浏览器离线签名」模式。'
+    } else {
+      adminError.value = err?.message || '生成节点签名失败'
+    }
+  } finally {
+    signingNode.value = false
+  }
+}
+
+async function handleGenerateKeypair() {
+  generatingKeypair.value = true
+  adminError.value = ''
+  try {
+    const kp = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey))
+    const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))
+    const seed = pkcs8.slice(pkcs8.length - 32)
+    // Go standard 64-byte ed25519.PrivateKey = seed (32) || pubkey (32)
+    const go64 = new Uint8Array(64)
+    go64.set(seed, 0)
+    go64.set(rawPub, 32)
+    generatedKeypair.value = {
+      publicKey: bytesToB64(rawPub),
+      privateKey: bytesToB64(go64),
+    }
+  } catch (err: any) {
+    adminError.value = err?.message || '当前浏览器不支持原生 Ed25519 密钥生成'
+  } finally {
+    generatingKeypair.value = false
+  }
+}
+
+function sendSignedNodeByEmail() {
+  if (!signResult.value) return
+  mailSubject.value = `[Archive-At-Home] 您的工作节点认证配置 (${signResult.value.node_id})`
+  mailBody.value =
+    `您好，感谢您为 Archive-At-Home 贡献工作节点！\n\n` +
+    `以下是为您分配的节点认证信息，请填入 node/config.yaml：\n\n` +
+    `server:\n  url: "wss://api.archive-at-home.org/ws"\n\n` +
+    `${signResult.value.config_yaml}\n\n` +
+    `完整部署指南：https://archive-at-home.org/docs/guide/node\n` +
+    `如有问题欢迎随时回复邮件或在 Telegram 频道联系我们。\n`
+  activeTab.value = 'mail'
+}
+
+// ── Mail Center ──
+
+async function loadMailConfig() {
+  const savedLocalUrl =
+    typeof window !== 'undefined' ? localStorage.getItem(WEBMAIL_STORAGE_KEY) || '' : ''
+  if (savedLocalUrl) {
+    webmailUrl.value = savedLocalUrl
+    webmailInput.value = savedLocalUrl
+  }
+  try {
+    const cfg = await adminGetMailConfig()
+    mailFrom.value = cfg.mail_from || ''
+    mailSendEnabled.value = Boolean(cfg.send_enabled)
+    if (cfg.webmail_url) {
+      webmailUrl.value = cfg.webmail_url
+      if (!webmailInput.value) webmailInput.value = cfg.webmail_url
+    }
+  } catch {
+    // local dev without CF Functions
+  }
+}
+
+function saveWebmailUrl() {
+  const trimmed = webmailInput.value.trim()
+  webmailUrl.value = trimmed
+  editingWebmail.value = false
+  if (typeof window !== 'undefined') {
+    if (trimmed) {
+      localStorage.setItem(WEBMAIL_STORAGE_KEY, trimmed)
+    } else {
+      localStorage.removeItem(WEBMAIL_STORAGE_KEY)
+    }
+  }
+  adminNotice.value = trimmed ? '收件箱网址已保存' : '已清除本地自定义收件箱网址'
+}
+
+async function handleSendMail() {
+  adminError.value = ''
+  adminNotice.value = ''
+  if (!mailTo.value.trim() || !mailSubject.value.trim() || !mailBody.value.trim()) {
+    adminError.value = '请完整填写收件人、主题与邮件正文'
+    return
+  }
+  sendingMail.value = true
+  try {
+    const res = await adminSendMail({
+      to: mailTo.value.trim(),
+      subject: mailSubject.value.trim(),
+      text: mailBody.value.trim(),
+      reply_to: mailReplyTo.value.trim() || undefined,
+    })
+    adminNotice.value = `✅ 邮件已成功发送至 ${res.to.join(', ')}${res.id ? ` (ID: ${res.id})` : ''}`
+    mailSubject.value = ''
+    mailBody.value = ''
+  } catch (err: any) {
+    adminError.value = err?.message || '发送邮件失败'
+  } finally {
+    sendingMail.value = false
+  }
+}
+
 onMounted(async () => {
   initAuthFromStorage()
   if (isSiteAdmin.value) {
-    await refreshHealth()
+    if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
+    await Promise.all([refreshHealth(), loadMailConfig()])
   }
 })
 
 watch(isSiteAdmin, async (allowed) => {
   if (allowed) {
-    await refreshHealth()
+    if (state.serverHasNodePrivateKey === false) signMode.value = 'local'
+    await Promise.all([refreshHealth(), loadMailConfig()])
   }
 })
 </script>
@@ -257,7 +503,7 @@ watch(isSiteAdmin, async (allowed) => {
         </div>
       </template>
 
-      <!-- 管理员已登录：自动直进管理后台 -->
+      <!-- 管理员已登录：多模块管理工作台 -->
       <template v-else>
         <div class="admin-header">
           <div>
@@ -270,7 +516,7 @@ watch(isSiteAdmin, async (allowed) => {
             </div>
             <h1 class="aah-page-title">平台管理后台</h1>
             <p class="aah-page-desc">
-              管理员使用 Telegram 登录即可自动鉴权并调用节点监控与用户管理接口。
+              集成节点监控、用户权限管理、ED25519 节点签发与官方域名邮件收发。
             </p>
           </div>
 
@@ -280,6 +526,7 @@ watch(isSiteAdmin, async (allowed) => {
               <span>访客统计</span>
             </a>
             <button
+              v-if="activeTab === 'overview'"
               type="button"
               class="aah-btn aah-btn-primary"
               :disabled="loadingHealth"
@@ -300,54 +547,36 @@ watch(isSiteAdmin, async (allowed) => {
           </div>
         </div>
 
-        <!-- 尚未在 Cloudflare Pages 配置 ADMIN_TOKEN 时的友好配置指引 -->
-        <div v-if="tokenNotConfigured" class="aah-alert aah-alert-amber msg-box setup-banner">
-          <Info :size="18" class="shrink-icon" />
-          <div class="setup-content">
-            <strong>尚未检测到 Cloudflare 后端代理中的 <code>ADMIN_TOKEN</code>：</strong>
-            <p>
-              请前往 Cloudflare Pages 项目 → <strong>Settings → Environment variables</strong>，添加以下变量并重新部署即可实现完全免密直连：
-            </p>
-            <ul>
-              <li><code>ADMIN_TG_IDS</code>（明文）：管理员 Telegram ID 列表，例如 <code>123456789</code>（多人用英文逗号分隔）</li>
-              <li><code>ADMIN_TOKEN</code>（建议加密 Secret）：从后端服务器获取的管理员 Token</li>
-            </ul>
-            <button
-              type="button"
-              class="manual-toggle"
-              @click="showManualToken = !showManualToken"
-            >
-              <KeyRound :size="14" />
-              <span>本地测试或临时应急？手动填入一次 Admin Token</span>
-              <ChevronUp v-if="showManualToken" :size="14" />
-              <ChevronDown v-else :size="14" />
-            </button>
-          </div>
+        <!-- 顶部功能模块切换标签 -->
+        <div class="admin-tabs" role="tablist">
+          <button
+            type="button"
+            class="admin-tab"
+            :class="{ active: activeTab === 'overview' }"
+            @click="activeTab = 'overview'; adminError = ''"
+          >
+            <Server :size="15" />
+            <span>节点与用户</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab"
+            :class="{ active: activeTab === 'sign' }"
+            @click="activeTab = 'sign'; adminError = ''"
+          >
+            <FileSignature :size="15" />
+            <span>节点签名 (ED25519)</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab"
+            :class="{ active: activeTab === 'mail' }"
+            @click="activeTab = 'mail'; adminError = ''"
+          >
+            <Mail :size="15" />
+            <span>邮件收发</span>
+          </button>
         </div>
-
-        <!-- 可折叠的临时手动 Token 表单 -->
-        <form
-          v-if="showManualToken"
-          class="aah-card manual-card"
-          @submit.prevent="handleManualTokenSubmit"
-        >
-          <div class="form-field">
-            <label>临时 Admin Token（仅保存在当前标签页 sessionStorage，用于本地测试）</label>
-            <div class="search-row">
-              <input
-                v-model="tokenInput"
-                type="password"
-                class="aah-input aah-mono"
-                placeholder="输入后端 ADMIN_TOKEN"
-                required
-              />
-              <button type="submit" class="aah-btn aah-btn-primary" :disabled="loggingIn">
-                <Loader2 v-if="loggingIn" :size="15" class="spin" />
-                <span>连接</span>
-              </button>
-            </div>
-          </div>
-        </form>
 
         <div v-if="adminNotice" class="aah-alert aah-alert-emerald msg-box">
           <CheckCircle2 :size="17" class="shrink-icon" />
@@ -358,162 +587,521 @@ watch(isSiteAdmin, async (allowed) => {
           <span>{{ adminError }}</span>
         </div>
 
-        <!-- 节点概览 KPI -->
-        <div class="kpi-grid">
-          <div class="aah-card kpi-card">
-            <div class="kpi-label">在线工作节点</div>
-            <div class="kpi-value text-indigo aah-mono">{{ health?.node_count ?? '—' }}</div>
-          </div>
-          <div class="aah-card kpi-card">
-            <div class="kpi-label">拥有免费配额节点</div>
-            <div class="kpi-value text-emerald aah-mono">{{ health ? freeQuotaCount : '—' }}</div>
-          </div>
-          <div class="aah-card kpi-card">
-            <div class="kpi-label">节点可用 GP 总计</div>
-            <div class="kpi-value text-amber aah-mono">{{ health ? totalNodeGp : '—' }}</div>
-          </div>
-        </div>
-
-        <!-- 在线节点列表 -->
-        <section class="aah-card section-card">
-          <div class="section-head">
-            <div class="section-title">
-              <Server :size="18" class="text-indigo" />
-              <h2>在线节点状态</h2>
+        <!-- ═══════════════════════════════════════════ -->
+        <!-- Tab 1: 节点与用户管理                        -->
+        <!-- ═══════════════════════════════════════════ -->
+        <template v-if="activeTab === 'overview'">
+          <div v-if="tokenNotConfigured" class="aah-alert aah-alert-amber msg-box setup-banner">
+            <Info :size="18" class="shrink-icon" />
+            <div class="setup-content">
+              <strong>尚未检测到 Cloudflare 后端代理中的 <code>ADMIN_TOKEN</code>：</strong>
+              <p>
+                请前往 Cloudflare Pages 项目 → <strong>Settings → Environment variables</strong>，添加以下变量并重新部署即可实现完全免密直连：
+              </p>
+              <ul>
+                <li><code>ADMIN_TG_IDS</code>（明文）：管理员 Telegram ID 列表，例如 <code>123456789</code>（多人用英文逗号分隔）</li>
+                <li><code>ADMIN_TOKEN</code>（建议加密 Secret）：从后端服务器获取的管理员 Token</li>
+              </ul>
+              <button
+                type="button"
+                class="manual-toggle"
+                @click="showManualToken = !showManualToken"
+              >
+                <KeyRound :size="14" />
+                <span>本地测试或临时应急？手动填入一次 Admin Token</span>
+                <ChevronUp v-if="showManualToken" :size="14" />
+                <ChevronDown v-else :size="14" />
+              </button>
             </div>
-            <span class="aah-badge">{{ nodeList.length }} 个节点</span>
           </div>
 
-          <div v-if="loadingHealth" class="empty-nodes">
-            <Loader2 :size="24" class="spin text-indigo" />
-            <p>正在获取在线节点状态…</p>
-          </div>
-
-          <div v-else-if="!nodeList.length" class="empty-nodes">
-            <Cpu :size="28" />
-            <p>{{ tokenNotConfigured ? '配置 Cloudflare ADMIN_TOKEN 后即可实时查看在线工作节点' : '当前没有已连接的工作节点' }}</p>
-          </div>
-
-          <div v-else class="nodes-grid">
-            <div v-for="node in nodeList" :key="node.id" class="node-item">
-              <div class="node-top">
-                <span class="node-id aah-mono">{{ node.id }}</span>
-                <span
-                  class="aah-badge"
-                  :class="node.have_free_quota ? 'aah-badge-emerald' : 'aah-badge-amber'"
-                >
-                  {{ node.have_free_quota ? '有免费配额' : '仅 GP' }}
-                </span>
-              </div>
-              <div class="node-meta">
-                <div><span>版本</span><strong class="aah-mono">{{ node.version || '—' }}</strong></div>
-                <div><span>GP 余额</span><strong class="aah-mono">{{ node.gp_balance }}</strong></div>
-                <div><span>GP 意愿</span><strong class="aah-mono">{{ node.gp_cost_willingness }} / 5</strong></div>
-                <div><span>最后心跳</span><strong class="aah-mono">{{ formatDate(node.reported_at) }}</strong></div>
+          <form
+            v-if="showManualToken"
+            class="aah-card manual-card"
+            @submit.prevent="handleManualTokenSubmit"
+          >
+            <div class="form-field">
+              <label>临时 Admin Token（仅保存在当前标签页 sessionStorage，用于本地测试）</label>
+              <div class="search-row">
+                <input
+                  v-model="tokenInput"
+                  type="password"
+                  class="aah-input aah-mono"
+                  placeholder="输入后端 ADMIN_TOKEN"
+                  required
+                />
+                <button type="submit" class="aah-btn aah-btn-primary" :disabled="loggingIn">
+                  <Loader2 v-if="loggingIn" :size="15" class="spin" />
+                  <span>连接</span>
+                </button>
               </div>
             </div>
-          </div>
-        </section>
-
-        <!-- 用户查询与管理 -->
-        <section class="aah-card section-card">
-          <div class="section-head">
-            <div class="section-title">
-              <UserCog :size="18" class="text-emerald" />
-              <h2>用户查询与权限管理</h2>
-            </div>
-          </div>
-
-          <form class="search-row" @submit.prevent="handleSearchUser">
-            <input
-              v-model="searchUserId"
-              type="text"
-              class="aah-input aah-mono"
-              placeholder="输入用户 ID（例如 abc123）"
-              required
-            />
-            <button type="submit" class="aah-btn aah-btn-primary" :disabled="searchingUser">
-              <Loader2 v-if="searchingUser" :size="15" class="spin" />
-              <Search v-else :size="15" />
-              <span>查询用户</span>
-            </button>
           </form>
 
-          <div v-if="targetProfile" class="user-panel">
-            <div class="user-summary">
-              <div>
-                <h3>{{ targetProfile.user.nickname || '未设置昵称' }}</h3>
-                <p class="aah-mono user-sub">
-                  ID: {{ targetProfile.user.id }} · Provider: {{ targetProfile.user.provider }}
-                  <template v-if="targetProfile.user.telegram_id"> · TG: {{ targetProfile.user.telegram_id }}</template>
-                  <template v-if="targetProfile.user.email"> · {{ targetProfile.user.email }}</template>
-                </p>
-              </div>
-              <div class="user-pills">
-                <span class="aah-badge aah-badge-emerald">余额 {{ targetProfile.balance }} GP</span>
-                <span class="aah-badge aah-badge-indigo">Lv.{{ targetProfile.user.level }}</span>
-                <span
-                  class="aah-badge"
-                  :class="
-                    targetProfile.user.status === 'active'
-                      ? 'aah-badge-emerald'
-                      : targetProfile.user.status === 'suspended'
-                        ? 'aah-badge-amber'
-                        : 'aah-badge-rose'
-                  "
-                >
-                  {{ targetProfile.user.status }}
-                </span>
-              </div>
+          <div class="kpi-grid">
+            <div class="aah-card kpi-card">
+              <div class="kpi-label">在线工作节点</div>
+              <div class="kpi-value text-indigo aah-mono">{{ health?.node_count ?? '—' }}</div>
             </div>
-
-            <div class="controls-grid">
-              <div class="control-box">
-                <label>账号状态</label>
-                <div class="control-row">
-                  <select v-model="editStatus" class="aah-select">
-                    <option value="active">active（正常）</option>
-                    <option value="suspended">suspended（暂停）</option>
-                    <option value="banned">banned（封禁）</option>
-                  </select>
-                  <button
-                    type="button"
-                    class="aah-btn aah-btn-secondary"
-                    :disabled="savingStatus"
-                    @click="handleUpdateStatus"
-                  >
-                    <Loader2 v-if="savingStatus" :size="14" class="spin" />
-                    <Save v-else :size="14" />
-                    <span>保存</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="control-box">
-                <label>用户等级（-1=Google基础，0=标准，1+=VIP）</label>
-                <div class="control-row">
-                  <input
-                    v-model.number="editLevel"
-                    type="number"
-                    min="-1"
-                    max="99"
-                    class="aah-input aah-mono"
-                  />
-                  <button
-                    type="button"
-                    class="aah-btn aah-btn-secondary"
-                    :disabled="savingLevel"
-                    @click="handleUpdateLevel"
-                  >
-                    <Loader2 v-if="savingLevel" :size="14" class="spin" />
-                    <Save v-else :size="14" />
-                    <span>保存</span>
-                  </button>
-                </div>
-              </div>
+            <div class="aah-card kpi-card">
+              <div class="kpi-label">拥有免费配额节点</div>
+              <div class="kpi-value text-emerald aah-mono">{{ health ? freeQuotaCount : '—' }}</div>
+            </div>
+            <div class="aah-card kpi-card">
+              <div class="kpi-label">节点可用 GP 总计</div>
+              <div class="kpi-value text-amber aah-mono">{{ health ? totalNodeGp : '—' }}</div>
             </div>
           </div>
-        </section>
+
+          <section class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Server :size="18" class="text-indigo" />
+                <h2>在线节点状态</h2>
+              </div>
+              <span class="aah-badge">{{ nodeList.length }} 个节点</span>
+            </div>
+
+            <div v-if="loadingHealth" class="empty-nodes">
+              <Loader2 :size="24" class="spin text-indigo" />
+              <p>正在获取在线节点状态…</p>
+            </div>
+
+            <div v-else-if="!nodeList.length" class="empty-nodes">
+              <Cpu :size="28" />
+              <p>{{ tokenNotConfigured ? '配置 Cloudflare ADMIN_TOKEN 后即可实时查看在线工作节点' : '当前没有已连接的工作节点' }}</p>
+            </div>
+
+            <div v-else class="nodes-grid">
+              <div v-for="node in nodeList" :key="node.id" class="node-item">
+                <div class="node-top">
+                  <span class="node-id aah-mono">{{ node.id }}</span>
+                  <span
+                    class="aah-badge"
+                    :class="node.have_free_quota ? 'aah-badge-emerald' : 'aah-badge-amber'"
+                  >
+                    {{ node.have_free_quota ? '有免费配额' : '仅 GP' }}
+                  </span>
+                </div>
+                <div class="node-meta">
+                  <div><span>版本</span><strong class="aah-mono">{{ node.version || '—' }}</strong></div>
+                  <div><span>GP 余额</span><strong class="aah-mono">{{ node.gp_balance }}</strong></div>
+                  <div><span>GP 意愿</span><strong class="aah-mono">{{ node.gp_cost_willingness }} / 5</strong></div>
+                  <div><span>最后心跳</span><strong class="aah-mono">{{ formatDate(node.reported_at) }}</strong></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <UserCog :size="18" class="text-emerald" />
+                <h2>用户查询与权限管理</h2>
+              </div>
+            </div>
+
+            <form class="search-row" @submit.prevent="handleSearchUser">
+              <input
+                v-model="searchUserId"
+                type="text"
+                class="aah-input aah-mono"
+                placeholder="输入用户 ID（例如 abc123）"
+                required
+              />
+              <button type="submit" class="aah-btn aah-btn-primary" :disabled="searchingUser">
+                <Loader2 v-if="searchingUser" :size="15" class="spin" />
+                <Search v-else :size="15" />
+                <span>查询用户</span>
+              </button>
+            </form>
+
+            <div v-if="targetProfile" class="user-panel">
+              <div class="user-summary">
+                <div>
+                  <h3>{{ targetProfile.user.nickname || '未设置昵称' }}</h3>
+                  <p class="aah-mono user-sub">
+                    ID: {{ targetProfile.user.id }} · Provider: {{ targetProfile.user.provider }}
+                    <template v-if="targetProfile.user.telegram_id"> · TG: {{ targetProfile.user.telegram_id }}</template>
+                    <template v-if="targetProfile.user.email"> · {{ targetProfile.user.email }}</template>
+                  </p>
+                </div>
+                <div class="user-pills">
+                  <span class="aah-badge aah-badge-emerald">余额 {{ targetProfile.balance }} GP</span>
+                  <span class="aah-badge aah-badge-indigo">Lv.{{ targetProfile.user.level }}</span>
+                  <span
+                    class="aah-badge"
+                    :class="
+                      targetProfile.user.status === 'active'
+                        ? 'aah-badge-emerald'
+                        : targetProfile.user.status === 'suspended'
+                          ? 'aah-badge-amber'
+                          : 'aah-badge-rose'
+                    "
+                  >
+                    {{ targetProfile.user.status }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="controls-grid">
+                <div class="control-box">
+                  <label>账号状态</label>
+                  <div class="control-row">
+                    <select v-model="editStatus" class="aah-select">
+                      <option value="active">active（正常）</option>
+                      <option value="suspended">suspended（暂停）</option>
+                      <option value="banned">banned（封禁）</option>
+                    </select>
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-secondary"
+                      :disabled="savingStatus"
+                      @click="handleUpdateStatus"
+                    >
+                      <Loader2 v-if="savingStatus" :size="14" class="spin" />
+                      <Save v-else :size="14" />
+                      <span>保存</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="control-box">
+                  <label>用户等级（-1=Google基础，0=标准，1+=VIP）</label>
+                  <div class="control-row">
+                    <input
+                      v-model.number="editLevel"
+                      type="number"
+                      min="-1"
+                      max="99"
+                      class="aah-input aah-mono"
+                    />
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-secondary"
+                      :disabled="savingLevel"
+                      @click="handleUpdateLevel"
+                    >
+                      <Loader2 v-if="savingLevel" :size="14" class="spin" />
+                      <Save v-else :size="14" />
+                      <span>保存</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </template>
+
+        <!-- ═══════════════════════════════════════════ -->
+        <!-- Tab 2: ED25519 节点签发工具                  -->
+        <!-- ═══════════════════════════════════════════ -->
+        <template v-else-if="activeTab === 'sign'">
+          <section class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <FileSignature :size="18" class="text-indigo" />
+                <h2>工作节点 ED25519 签发</h2>
+              </div>
+              <div class="mode-pills">
+                <button
+                  type="button"
+                  class="mode-pill"
+                  :class="{ active: signMode === 'server' }"
+                  @click="signMode = 'server'"
+                >
+                  CF 服务端私钥
+                </button>
+                <button
+                  type="button"
+                  class="mode-pill"
+                  :class="{ active: signMode === 'local' }"
+                  @click="signMode = 'local'"
+                >
+                  本地离线签名
+                </button>
+              </div>
+            </div>
+
+            <p class="section-desc">
+              与 <code>archive-at-home/server</code> 的 <code>ed25519.Verify(pubKey, []byte(nodeID), sig)</code> 完全字节级兼容。
+              <template v-if="signMode === 'server'">
+                使用 Cloudflare Pages Secret <code>NODE_PRIVATE_KEY</code> 在边缘服务端签发，私钥不离开云端。
+              </template>
+              <template v-else>
+                本地离线模式完全在您的浏览器内存中计算签名，私钥绝不发送到任何网络服务器（支持 Go 64 字节私钥、32 字节种子或 PKCS#8 Base64）。
+              </template>
+            </p>
+
+            <form class="sign-form" @submit.prevent="handleSignNode">
+              <div v-if="signMode === 'local'" class="form-field">
+                <label>ED25519 私钥（Base64，不上传）</label>
+                <input
+                  v-model="localPrivKey"
+                  type="password"
+                  class="aah-input aah-mono"
+                  placeholder="粘贴 Base64 编码的 ED25519 私钥"
+                  required
+                />
+              </div>
+
+              <div class="form-field">
+                <label>节点 ID（Node ID，不含冒号）</label>
+                <div class="search-row">
+                  <input
+                    v-model="signNodeIdInput"
+                    type="text"
+                    class="aah-input aah-mono"
+                    placeholder="例如 node-005 或 jp-tokyo-01"
+                    required
+                  />
+                  <button type="submit" class="aah-btn aah-btn-primary" :disabled="signingNode">
+                    <Loader2 v-if="signingNode" :size="15" class="spin" />
+                    <FileSignature v-else :size="15" />
+                    <span>生成节点签名</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            <div v-if="signResult" class="sign-result">
+              <div class="sign-result-head">
+                <span class="aah-badge aah-badge-emerald">签发成功 · {{ signResult.node_id }}</span>
+                <div class="sign-result-actions">
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-secondary btn-sm"
+                    @click="copyValue('sig', signResult.signature)"
+                  >
+                    <Check v-if="copiedTag === 'sig'" :size="14" />
+                    <Copy v-else :size="14" />
+                    <span>{{ copiedTag === 'sig' ? '已复制签名' : '复制签名' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-secondary btn-sm"
+                    @click="copyValue('yaml', signResult.config_yaml)"
+                  >
+                    <Check v-if="copiedTag === 'yaml'" :size="14" />
+                    <Copy v-else :size="14" />
+                    <span>{{ copiedTag === 'yaml' ? '已复制 YAML' : '复制 config.yaml' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-primary btn-sm"
+                    @click="sendSignedNodeByEmail"
+                  >
+                    <Mail :size="14" />
+                    <span>填入邮件发给志愿者</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="sign-field">
+                <span>Signature (Base64)</span>
+                <code class="aah-mono">{{ signResult.signature }}</code>
+              </div>
+              <div class="sign-field">
+                <span>X-Auth-Token</span>
+                <code class="aah-mono">{{ signResult.auth_token }}</code>
+              </div>
+              <div class="sign-field">
+                <span>config.yaml 片段</span>
+                <pre class="code-box aah-mono">{{ signResult.config_yaml }}</pre>
+              </div>
+            </div>
+          </section>
+
+          <!-- 可选辅助：本地生成全新 ED25519 公私钥对 -->
+          <section class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Sparkles :size="17" class="text-amber" />
+                <h2>ED25519 密钥对生成器（离线）</h2>
+              </div>
+              <button
+                type="button"
+                class="aah-btn aah-btn-secondary"
+                :disabled="generatingKeypair"
+                @click="handleGenerateKeypair"
+              >
+                <KeyRound :size="15" />
+                <span>生成全新公私钥对</span>
+              </button>
+            </div>
+            <p class="section-desc">
+              仅在初次部署或轮换中控密钥时使用：公钥填入后端 <code>NODE_VERIFY_KEY</code>，私钥妥善保存并可填入 Cloudflare Pages Secret <code>NODE_PRIVATE_KEY</code>。
+            </p>
+            <div v-if="generatedKeypair" class="keypair-box">
+              <div class="sign-field">
+                <span>公钥 NODE_VERIFY_KEY（32 字节 Base64，填到 Go Server）</span>
+                <div class="copy-line">
+                  <code class="aah-mono">{{ generatedKeypair.publicKey }}</code>
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-secondary btn-sm"
+                    @click="copyValue('pub', generatedKeypair.publicKey)"
+                  >
+                    {{ copiedTag === 'pub' ? '已复制' : '复制' }}
+                  </button>
+                </div>
+              </div>
+              <div class="sign-field">
+                <span>私钥 NODE_PRIVATE_KEY（Go 64 字节 Base64，填到 CF Pages Secret）</span>
+                <div class="copy-line">
+                  <code class="aah-mono">{{ generatedKeypair.privateKey }}</code>
+                  <button
+                    type="button"
+                    class="aah-btn aah-btn-secondary btn-sm"
+                    @click="copyValue('priv', generatedKeypair.privateKey)"
+                  >
+                    {{ copiedTag === 'priv' ? '已复制' : '复制' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </template>
+
+        <!-- ═══════════════════════════════════════════ -->
+        <!-- Tab 3: 官方邮件收发中心                      -->
+        <!-- ═══════════════════════════════════════════ -->
+        <template v-else-if="activeTab === 'mail'">
+          <!-- 收件箱 / 网页邮箱入口 -->
+          <section class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Inbox :size="18" class="text-emerald" />
+                <h2>收件箱 / 域名邮箱入口</h2>
+              </div>
+              <button
+                type="button"
+                class="aah-btn aah-btn-secondary btn-sm"
+                @click="editingWebmail = !editingWebmail"
+              >
+                <span>{{ editingWebmail ? '取消编辑' : '配置邮箱网址' }}</span>
+              </button>
+            </div>
+
+            <p class="section-desc">
+              快捷直达你的域名邮箱收件箱或 Cloudflare Email Routing 控制台（可在 Cloudflare 环境变量设置 <code>ADMIN_WEBMAIL_URL</code>，或直接在下方保存在本地浏览器）。
+            </p>
+
+            <div v-if="editingWebmail" class="search-row webmail-edit">
+              <input
+                v-model="webmailInput"
+                type="url"
+                class="aah-input aah-mono"
+                placeholder="https://mail.zoho.com 或 https://dash.cloudflare.com/..."
+              />
+              <button type="button" class="aah-btn aah-btn-primary" @click="saveWebmailUrl">
+                保存
+              </button>
+            </div>
+
+            <div class="webmail-actions">
+              <a
+                v-if="webmailUrl"
+                :href="webmailUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="aah-btn aah-btn-primary"
+              >
+                <Inbox :size="15" />
+                <span>打开收件箱</span>
+                <ExternalLink :size="14" />
+              </a>
+              <span v-else class="empty-inline">暂未配置收件箱网址，点击右上角「配置邮箱网址」即可设置。</span>
+
+              <a
+                href="https://dash.cloudflare.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="aah-btn aah-btn-secondary"
+              >
+                <span>Cloudflare 控制台 (Email Routing)</span>
+                <ExternalLink :size="14" />
+              </a>
+            </div>
+          </section>
+
+          <!-- 站内发信（Resend API，免费 3,000 封/月） -->
+          <section class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Send :size="18" class="text-indigo" />
+                <h2>官方域名发信</h2>
+              </div>
+              <span
+                class="aah-badge"
+                :class="mailSendEnabled ? 'aah-badge-emerald' : 'aah-badge-amber'"
+              >
+                {{ mailSendEnabled ? `已就绪 · ${mailFrom}` : '待配置 Resend' }}
+              </span>
+            </div>
+
+            <div v-if="!mailSendEnabled" class="aah-alert aah-alert-amber msg-box">
+              <Info :size="17" class="shrink-icon" />
+              <div>
+                在 Cloudflare Pages 环境变量中填入免费的 <code>RESEND_API_KEY</code>（Resend 免费版每月 3,000 封）与发件人 <code>MAIL_FROM</code>（如 <code>Archive-At-Home &lt;admin@archive-at-home.org&gt;</code>）即可在站内直接发信。
+              </div>
+            </div>
+
+            <form class="mail-form" @submit.prevent="handleSendMail">
+              <div class="controls-grid">
+                <div class="form-field">
+                  <label>收件人邮箱（多个用逗号分隔）</label>
+                  <input
+                    v-model="mailTo"
+                    type="text"
+                    class="aah-input aah-mono"
+                    placeholder="contributor@example.com"
+                    required
+                  />
+                </div>
+                <div class="form-field">
+                  <label>Reply-To 回复地址（选填）</label>
+                  <input
+                    v-model="mailReplyTo"
+                    type="email"
+                    class="aah-input aah-mono"
+                    placeholder="留空则默认回复到发件人"
+                  />
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label>邮件主题</label>
+                <input
+                  v-model="mailSubject"
+                  type="text"
+                  class="aah-input"
+                  placeholder="[Archive-At-Home] 官方通知"
+                  required
+                />
+              </div>
+
+              <div class="form-field">
+                <label>邮件正文</label>
+                <textarea
+                  v-model="mailBody"
+                  rows="8"
+                  class="aah-input mail-textarea"
+                  placeholder="输入邮件内容…（也可在「节点签名」页签完名后一键填充志愿者配置模板）"
+                  required
+                ></textarea>
+              </div>
+
+              <div class="mail-footer">
+                <button type="submit" class="aah-btn aah-btn-primary" :disabled="sendingMail">
+                  <Loader2 v-if="sendingMail" :size="15" class="spin" />
+                  <Send v-else :size="15" />
+                  <span>{{ sendingMail ? '发送中…' : '立即发送邮件' }}</span>
+                </button>
+              </div>
+            </form>
+          </section>
+        </template>
       </template>
     </div>
 
@@ -545,6 +1133,43 @@ watch(isSiteAdmin, async (allowed) => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.admin-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  margin-bottom: 20px;
+}
+
+.admin-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.admin-tab:hover {
+  color: #f8fafc;
+}
+
+.admin-tab.active {
+  background: rgba(99, 102, 241, 0.22);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.35);
 }
 
 .msg-box {
@@ -630,7 +1255,7 @@ watch(isSiteAdmin, async (allowed) => {
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .header-actions {
@@ -680,9 +1305,11 @@ watch(isSiteAdmin, async (allowed) => {
 
 .section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 18px;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 
 .section-title {
@@ -696,6 +1323,154 @@ watch(isSiteAdmin, async (allowed) => {
   font-weight: 700;
   color: #f8fafc;
   margin: 0;
+}
+
+.section-desc {
+  font-size: 13.5px;
+  color: #94a3b8;
+  line-height: 1.65;
+  margin: 0 0 18px;
+}
+
+.mode-pills {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  gap: 4px;
+}
+
+.mode-pill {
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-pill.active {
+  background: rgba(99, 102, 241, 0.24);
+  color: #ffffff;
+}
+
+.sign-form,
+.mail-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sign-result {
+  margin-top: 20px;
+  padding: 18px;
+  border-radius: 14px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.26);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sign-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sign-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-sm {
+  padding: 7px 12px;
+  font-size: 12.5px;
+}
+
+.sign-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sign-field > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.sign-field > code,
+.copy-line > code {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #c7d2fe;
+  font-size: 12.5px;
+  word-break: break-all;
+  flex: 1;
+}
+
+.copy-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.code-box {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-x: auto;
+}
+
+.keypair-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(2, 6, 23, 0.56);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+.webmail-edit {
+  margin-bottom: 14px;
+}
+
+.webmail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.empty-inline {
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.mail-textarea {
+  resize: vertical;
+  line-height: 1.65;
+}
+
+.mail-footer {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .empty-nodes {
@@ -825,6 +1600,12 @@ watch(isSiteAdmin, async (allowed) => {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-tabs {
+    grid-template-columns: 1fr;
   }
 }
 </style>

@@ -74,6 +74,7 @@ export default defineConfig({
           text: '开发者文档',
           collapsed: false,
           items: [
+            { text: '第三方 Bot 开发指南', link: '/docs/guide/bot-dev' },
             { text: 'Server API 参考', link: '/docs/api/server' },
           ],
         },

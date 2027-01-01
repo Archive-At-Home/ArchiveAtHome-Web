@@ -2,17 +2,21 @@ import { JSON_HEADERS, verifyAdminByApiKey } from '../../../server-lib/admin-aut
 
 // GET /api/admin/session
 // 根据 Cloudflare Pages 后台环境变量 ADMIN_TG_IDS 判断当前登录用户是否为管理员，
-// 并告知服务端是否已配置 ADMIN_TOKEN（绝不向前端暴露 Token 本身）。
+// 并返回已启用的后台能力状态（绝不向前端暴露任何 Secret）。
 export async function onRequestGet(context) {
   const { request, env } = context
   const auth = await verifyAdminByApiKey(request, env)
-  const hasAdminToken = Boolean(String(env?.ADMIN_TOKEN || '').trim())
 
   if (auth.ok) {
     return new Response(
       JSON.stringify({
         isAdmin: true,
-        hasAdminToken,
+        hasAdminToken: Boolean(String(env?.ADMIN_TOKEN || '').trim()),
+        hasNodePrivateKey: Boolean(String(env?.NODE_PRIVATE_KEY || '').trim()),
+        hasMailSender: Boolean(
+          String(env?.RESEND_API_KEY || '').trim() && String(env?.MAIL_FROM || '').trim()
+        ),
+        webmailUrl: String(env?.ADMIN_WEBMAIL_URL || '').trim(),
         telegramId: auth.tgId,
       }),
       { status: 200, headers: JSON_HEADERS }
@@ -23,6 +27,9 @@ export async function onRequestGet(context) {
     JSON.stringify({
       isAdmin: false,
       hasAdminToken: false,
+      hasNodePrivateKey: false,
+      hasMailSender: false,
+      webmailUrl: '',
       telegramId: auth.tgId || null,
       error: auth.error,
     }),
