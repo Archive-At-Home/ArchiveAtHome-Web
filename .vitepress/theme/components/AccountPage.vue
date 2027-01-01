@@ -145,10 +145,14 @@ const effectiveTierLevel = computed(() =>
 const tierBadge = computed(() => {
   const lvl = effectiveTierLevel.value
   if (lvl >= 1) {
+    const mult = Math.min(lvl + 1, 5)
+    const cap = (604800 * mult).toLocaleString('en-US')
     return {
-      text: state.boosted ? `助推 VIP (Lv.${lvl})` : `VIP 高级档 (Lv.${lvl})`,
+      text: state.boosted
+        ? `助推 VIP (Lv.${lvl} · ${mult}x)`
+        : `VIP 高级档 (Lv.${lvl} · ${mult}x)`,
       cls: 'aah-badge-amber',
-      quotaDesc: '5x 恢复速率 · 3,024,000 容量上限',
+      quotaDesc: `${mult}x 恢复速率 · ${cap} 容量上限`,
     }
   }
   if (lvl < 0) {
@@ -161,7 +165,7 @@ const tierBadge = computed(() => {
   return {
     text: '标准档 (Lv.0)',
     cls: 'aah-badge-indigo',
-    quotaDesc: '7 天容量上限 (604,800) · 助推官方频道可免费升 VIP',
+    quotaDesc: '7 天容量上限 (604,800) · 助推频道可递增至最高 5x VIP',
   }
 })
 
@@ -279,8 +283,9 @@ async function handleRefreshBoost() {
   dashboardError.value = ''
   try {
     const profile = await refreshBoostStatus()
+    const mult = Math.min((profile.effective_level ?? 1) + 1, 5)
     dashboardNotice.value = profile.boosted
-      ? `🎉 检测到你正在助推官方频道（${profile.boost_count || 1} 次），VIP 5x 配额已激活！`
+      ? `🎉 检测到你正在助推官方频道（${profile.boost_count || 1} 次），当前已激活 ${mult}x VIP 配额！`
       : '已刷新助推状态：暂未检测到有效频道助推（助推后请等待几秒再次点击刷新）'
   } catch (err: any) {
     dashboardError.value = err?.message || '刷新助推状态失败（请确认后端已配置频道助推功能）'
@@ -697,19 +702,23 @@ onMounted(async () => {
                   class="aah-badge"
                   :class="state.boosted ? 'aah-badge-amber' : ''"
                 >
-                  {{ state.boosted ? `已助推 (${state.boostCount || 1}) · VIP 生效` : '可免费解锁 5x VIP' }}
+                  {{
+                    state.boosted
+                      ? `已助推 ${state.boostCount || 1} 次 · ${Math.min((state.boostCount || 1) + 1, 5)}x 生效`
+                      : '每助推 1 次 +1x · 最高 5x'
+                  }}
                 </span>
               </div>
 
               <p class="perk-desc">
                 <template v-if="!state.user?.telegram_id">
-                  绑定 Telegram 账号后，为官方频道 <code>@{{ boostChannelSlug }}</code> 送出助推（Boost），即可自动解锁 <strong>5 倍令牌恢复速率与 3,024,000 上限</strong>。
+                  绑定 Telegram 账号后，为官方频道 <code>@{{ boostChannelSlug }}</code> 送出助推（Boost），配额按助推次数递增：<strong>1 次 = 2x、2 次 = 3x、3 次 = 4x、4 次封顶 5x（3,024,000 上限）</strong>。
                 </template>
                 <template v-else-if="state.boosted">
-                  感谢支持！系统已检测到你正在助推 <code>@{{ boostChannelSlug }}</code>，当前账户自动享有 VIP 5x 恢复速率与容量上限。
+                  感谢支持！系统已检测到你正在助推 <code>@{{ boostChannelSlug }}</code> <strong>{{ state.boostCount || 1 }} 次</strong>，当前享有 <strong>{{ Math.min((state.boostCount || 1) + 1, 5) }}x</strong> 恢复速率与容量上限（最多 4 次达 5x 满额）。
                 </template>
                 <template v-else>
-                  如果你拥有 Telegram Premium，前往为官方频道 <code>@{{ boostChannelSlug }}</code> 助推后点击右侧刷新，即可立即解锁 <strong>5x VIP 配额</strong>（取消助推后自动恢复标准档）。
+                  如果你拥有 Telegram Premium，前往为官方频道 <code>@{{ boostChannelSlug }}</code> 助推后点击右侧刷新，即可按助推次数解锁 <strong>2x ~ 5x VIP 配额</strong>（1~4 次递增，取消助推后自动恢复标准档）。
                 </template>
               </p>
 

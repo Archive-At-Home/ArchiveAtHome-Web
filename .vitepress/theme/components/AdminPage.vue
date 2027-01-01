@@ -101,12 +101,12 @@ const savingRole = ref(false)
 const sponsorList = ref<SponsorItem[]>([])
 const redeemCodes = ref<RedeemCodeItem[]>([])
 const grantUserId = ref('')
-const grantLevel = ref(1)
+const grantLevel = ref(4)
 const grantDays = ref(30)
 const grantNote = ref('')
 const grantingSponsor = ref(false)
 const sweepingSponsors = ref(false)
-const genCodeLevel = ref(1)
+const genCodeLevel = ref(4)
 const genCodeDays = ref(30)
 const genCodeMaxUses = ref(1)
 const genCodeNote = ref('')
@@ -1297,14 +1297,17 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                   <label>用户配额等级</label>
                   <div class="control-row">
                     <select v-model.number="editLevel" class="aah-input">
-                      <option :value="-1">Lv.-1 · 基础档（1x 速率 / 86,400 容量）</option>
-                      <option :value="0">Lv.0 · 标准档（1x 速率 / 604,800 容量）</option>
-                      <option :value="1">Lv.1 · VIP 档（5x 速率 / 3,024,000 容量）</option>
+                      <option :value="-1">Lv.-1 · 基础档（1x · 86,400 容量）</option>
+                      <option :value="0">Lv.0 · 标准档（1x · 604,800 容量）</option>
+                      <option :value="1">Lv.1 · VIP 2x（2 GP/s · 1,209,600 容量）</option>
+                      <option :value="2">Lv.2 · VIP 3x（3 GP/s · 1,814,400 容量）</option>
+                      <option :value="3">Lv.3 · VIP 4x（4 GP/s · 2,419,200 容量）</option>
+                      <option :value="4">Lv.4 · VIP 5x 满级（5 GP/s · 3,024,000 容量）</option>
                       <option
-                        v-if="![-1, 0, 1].includes(editLevel)"
+                        v-if="![-1, 0, 1, 2, 3, 4].includes(editLevel)"
                         :value="editLevel"
                       >
-                        Lv.{{ editLevel }} · VIP 档（历史等级，效果同 Lv.1）
+                        Lv.{{ editLevel }} · VIP 5x 封顶（历史等级）
                       </option>
                     </select>
                     <button
@@ -1484,7 +1487,10 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                   <div class="form-field">
                     <label>目标配额等级</label>
                     <select v-model.number="grantLevel" class="aah-input" required>
-                      <option :value="1">Lv.1 · VIP 档（5x 速率 / 3,024,000 容量）</option>
+                      <option :value="1">Lv.1 · VIP 2x（1,209,600 容量）</option>
+                      <option :value="2">Lv.2 · VIP 3x（1,814,400 容量）</option>
+                      <option :value="3">Lv.3 · VIP 4x（2,419,200 容量）</option>
+                      <option :value="4">Lv.4 · VIP 5x 满级（3,024,000 容量）</option>
                     </select>
                   </div>
                   <div class="form-field">
@@ -1549,7 +1555,10 @@ watch([isSiteAdmin, canViewMonitor], async ([admin, monitor]) => {
                   <div class="form-field">
                     <label>兑换配额等级</label>
                     <select v-model.number="genCodeLevel" class="aah-input" required>
-                      <option :value="1">Lv.1 · VIP 档（5x 速率 / 3,024,000 容量）</option>
+                      <option :value="1">Lv.1 · VIP 2x（1,209,600 容量）</option>
+                      <option :value="2">Lv.2 · VIP 3x（1,814,400 容量）</option>
+                      <option :value="3">Lv.3 · VIP 4x（2,419,200 容量）</option>
+                      <option :value="4">Lv.4 · VIP 5x 满级（3,024,000 容量）</option>
                     </select>
                   </div>
                   <div class="form-field">
