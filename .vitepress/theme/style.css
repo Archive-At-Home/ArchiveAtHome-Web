@@ -1,0 +1,394 @@
+:root {
+  --vp-c-brand-1: #818cf8;
+  --vp-c-brand-2: #6366f1;
+  --vp-c-brand-3: #4f46e5;
+  --vp-c-brand-soft: rgba(99, 102, 241, 0.16);
+
+  --vp-c-bg: #020617;
+  --vp-c-bg-alt: #0b1224;
+  --vp-c-bg-elv: rgba(15, 23, 42, 0.88);
+  --vp-c-bg-soft: rgba(30, 41, 59, 0.55);
+
+  --vp-c-border: rgba(148, 163, 184, 0.16);
+  --vp-c-divider: rgba(148, 163, 184, 0.12);
+  --vp-c-gutter: rgba(148, 163, 184, 0.12);
+
+  --vp-c-text-1: #f8fafc;
+  --vp-c-text-2: #cbd5e1;
+  --vp-c-text-3: #94a3b8;
+
+  --vp-font-family-base: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --aah-bg: #020617;
+  --aah-surface: rgba(15, 23, 42, 0.72);
+  --aah-surface-strong: rgba(15, 23, 42, 0.92);
+  --aah-surface-hover: rgba(30, 41, 59, 0.75);
+  --aah-border: rgba(148, 163, 184, 0.16);
+  --aah-border-strong: rgba(148, 163, 184, 0.28);
+  --aah-indigo: #6366f1;
+  --aah-indigo-light: #818cf8;
+  --aah-emerald: #10b981;
+  --aah-sky: #38bdf8;
+  --aah-amber: #f59e0b;
+  --aah-rose: #f43f5e;
+  --aah-radius-sm: 10px;
+  --aah-radius: 16px;
+  --aah-radius-lg: 22px;
+}
+
+html,
+html.dark {
+  color-scheme: dark;
+  background-color: var(--aah-bg);
+}
+
+body {
+  min-height: 100vh;
+  color: var(--vp-c-text-1);
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99, 102, 241, 0.22), transparent 60%),
+    radial-gradient(ellipse 50% 40% at 85% 10%, rgba(16, 185, 129, 0.12), transparent 55%),
+    #020617;
+  background-attachment: fixed;
+}
+
+/* ── Top Navigation Bar ── */
+.VPNav {
+  z-index: 100 !important;
+}
+
+.VPNavBar {
+  background: rgba(2, 6, 23, 0.78) !important;
+  backdrop-filter: blur(18px);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important;
+}
+
+.VPNavBar.has-sidebar .content,
+.VPNavBar:not(.has-sidebar) .content {
+  border-bottom: 0 !important;
+}
+
+.VPNavBarTitle .title {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+.VPNavBarMenuLink {
+  font-weight: 500;
+  color: #cbd5e1 !important;
+  transition: color 0.18s ease;
+}
+
+.VPNavBarMenuLink:hover,
+.VPNavBarMenuLink.active {
+  color: #ffffff !important;
+}
+
+.VPNavBarMenuLink.active {
+  color: #818cf8 !important;
+}
+
+/* ── Sidebar & Docs Typography ── */
+.VPSidebar {
+  background: rgba(2, 6, 23, 0.86) !important;
+  backdrop-filter: blur(16px);
+  border-right: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.VPDoc .content-container {
+  max-width: 820px;
+}
+
+.vp-doc h1 {
+  letter-spacing: -0.03em;
+  font-weight: 800;
+}
+
+.vp-doc h2 {
+  border-top-color: rgba(148, 163, 184, 0.14);
+}
+
+.vp-doc div[class*='language-'] {
+  background: rgba(15, 23, 42, 0.9) !important;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 12px;
+}
+
+.vp-doc table {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* ── Full-bleed App Pages (Home, Tools, Stats, Account, Admin, API) ── */
+.aah-page .VPContent {
+  padding-bottom: 0 !important;
+}
+
+.aah-container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 40px 24px 80px;
+}
+
+.aah-container-narrow {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 40px 24px 80px;
+}
+
+/* ── Shared Design Primitives ── */
+.aah-card {
+  background: var(--aah-surface);
+  border: 1px solid var(--aah-border);
+  border-radius: var(--aah-radius);
+  backdrop-filter: blur(16px);
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.aah-card-interactive:hover {
+  border-color: rgba(129, 140, 248, 0.42);
+  transform: translateY(-2px);
+  box-shadow: 0 18px 40px -18px rgba(79, 70, 229, 0.32);
+}
+
+.aah-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(30, 41, 59, 0.7);
+  color: #cbd5e1;
+}
+
+.aah-badge-indigo {
+  border-color: rgba(129, 140, 248, 0.32);
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+}
+
+.aah-badge-emerald {
+  border-color: rgba(16, 185, 129, 0.32);
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+}
+
+.aah-badge-sky {
+  border-color: rgba(56, 189, 248, 0.32);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.aah-badge-amber {
+  border-color: rgba(245, 158, 11, 0.32);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+}
+
+.aah-badge-rose {
+  border-color: rgba(244, 63, 94, 0.32);
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+}
+
+.aah-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.18s ease;
+  text-decoration: none !important;
+  white-space: nowrap;
+}
+
+.aah-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.aah-btn-primary {
+  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  color: #ffffff !important;
+  box-shadow: 0 10px 26px -10px rgba(99, 102, 241, 0.65);
+}
+
+.aah-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #818cf8, #6366f1);
+  transform: translateY(-1px);
+}
+
+.aah-btn-secondary {
+  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0 !important;
+}
+
+.aah-btn-secondary:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.9);
+  border-color: rgba(148, 163, 184, 0.38);
+  color: #ffffff !important;
+}
+
+.aah-btn-telegram {
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #7dd3fc !important;
+}
+
+.aah-btn-telegram:hover:not(:disabled) {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff !important;
+}
+
+.aah-btn-danger {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fda4af !important;
+}
+
+.aah-btn-danger:hover:not(:disabled) {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #ffffff !important;
+}
+
+.aah-input,
+.aah-select {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(2, 6, 23, 0.72);
+  color: #f8fafc;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.aah-input:focus,
+.aah-select:focus {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+}
+
+.aah-input::placeholder {
+  color: #64748b;
+}
+
+.aah-mono {
+  font-family: var(--vp-font-family-mono);
+}
+
+.aah-page-header {
+  margin-bottom: 32px;
+}
+
+.aah-page-title {
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  margin: 12px 0 10px;
+}
+
+.aah-page-desc {
+  color: #94a3b8;
+  font-size: 15px;
+  line-height: 1.7;
+  max-width: 680px;
+}
+
+.aah-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.aah-alert-amber {
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  color: #fcd34d;
+}
+
+.aah-alert-rose {
+  background: rgba(244, 63, 94, 0.1);
+  border: 1px solid rgba(244, 63, 94, 0.25);
+  color: #fda4af;
+}
+
+.aah-alert-emerald {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  color: #6ee7b7;
+}
+
+.aah-alert-indigo {
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  color: #c7d2fe;
+}
+
+/* ── Unified Footer ── */
+.aah-footer {
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  background: rgba(2, 6, 23, 0.65);
+  backdrop-filter: blur(12px);
+  margin-top: 48px;
+}
+
+.aah-footer-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.aah-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.aah-footer-links a {
+  color: #94a3b8;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.aah-footer-links a:hover {
+  color: #f8fafc;
+}
+
+.api-reference-page .VPContent,
+.api-reference-page .VPPage {
+  padding-top: 0 !important;
+  margin-top: 0 !important;
+}
