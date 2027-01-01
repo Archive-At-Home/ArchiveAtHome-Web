@@ -83,6 +83,17 @@ const TOOL_NAMES: Record<string, string> = {
   'xmomo-shop': 'xMomo 商店 (shop.xmomo.net)',
 }
 
+const PAGE_NAMES: Record<string, string> = {
+  '/': '首页',
+  '/tools': '工具与资源聚合',
+  '/account': '账户控制台',
+  '/stats': '全站状态与统计',
+  '/admin': '平台管理后台',
+  '/docs/guide/overview': '文档 · 平台概览',
+  '/docs/guide/node': '文档 · 节点部署',
+  '/docs/api/server': '文档 · Server API',
+}
+
 const COUNTRY_NAMES: Record<string, string> = {
   CN: '中国大陆',
   HK: '中国香港',
@@ -129,6 +140,7 @@ const nodesError = ref('')
 // Visitor analytics (Cloudflare D1)
 const selectedDays = ref<7 | 14 | 30>(7)
 const visitorStats = ref<VisitorStatsResponse | null>(null)
+const hoveredVisitorDay = ref<DailyPoint | null>(null)
 const loadingVisitors = ref(false)
 const visitorError = ref('')
 
@@ -192,12 +204,21 @@ const totalNodeGpSpent24h = computed(() =>
   detailedNodes.value.reduce((sum, n) => sum + (n.gp_spent_24h || 0), 0)
 )
 
+const totalToolUv = computed(() =>
+  (visitorStats.value?.tools || []).reduce((acc, t) => acc + t.uv, 0)
+)
 const totalCountryUv = computed(() =>
   (visitorStats.value?.countries || []).reduce((acc, c) => acc + c.uv, 0)
 )
 const totalDeviceUv = computed(() =>
   (visitorStats.value?.devices || []).reduce((acc, d) => acc + d.uv, 0)
 )
+const visitorCtr = computed(() => {
+  const siteUv = visitorStats.value?.summary.siteUv || 0
+  const clickUv = visitorStats.value?.summary.clickUv || 0
+  if (!siteUv) return '0%'
+  return `${Math.min(100, Math.round((clickUv / siteUv) * 100))}%`
+})
 const maxVisitorTrend = computed(() =>
   Math.max(1, ...(visitorStats.value?.dailyTrend || []).map((d) => Math.max(d.siteUv, d.clickUv)))
 )
@@ -660,77 +681,226 @@ onBeforeUnmount(() => {
           </div>
 
           <template v-else-if="visitorStats">
+            <!-- 4 张核心访客 KPI 卡片 -->
             <div class="kpi-grid">
-              <div class="aah-card kpi-card">
-                <div class="kpi-top"><span class="kpi-label">近 {{ selectedDays }} 天真实访客 (UV)</span><Users :size="15" class="text-indigo" /></div>
-                <div class="kpi-value aah-mono">{{ fmtNum(visitorStats.summary.siteUv) }}</div>
-                <div class="kpi-sub aah-mono">今日 UV {{ fmtNum(visitorStats.summary.todayUv) }}</div>
-              </div>
-              <div class="aah-card kpi-card">
-                <div class="kpi-top"><span class="kpi-label">近 {{ selectedDays }} 天页面浏览 (PV)</span><Eye :size="15" class="text-emerald" /></div>
-                <div class="kpi-value aah-mono">{{ fmtNum(visitorStats.summary.sitePv) }}</div>
-                <div class="kpi-sub aah-mono">今日 PV {{ fmtNum(visitorStats.summary.todayPv) }}</div>
-              </div>
-              <div class="aah-card kpi-card">
-                <div class="kpi-top"><span class="kpi-label">工具入口点击访客</span><MousePointerClick :size="15" class="text-amber" /></div>
-                <div class="kpi-value aah-mono">{{ fmtNum(visitorStats.summary.clickUv) }}</div>
-                <div class="kpi-sub aah-mono">点击总次数 {{ fmtNum(visitorStats.summary.clickPv) }}</div>
-              </div>
-              <div class="aah-card kpi-card">
-                <div class="kpi-top"><span class="kpi-label">存储引擎</span><Globe :size="15" class="text-sky" /></div>
-                <div class="kpi-value aah-mono" style="font-size: 20px;">{{ visitorStats.engine.toUpperCase() }}</div>
-                <div class="kpi-sub">隐私哈希去重 · 不存明文 IP</div>
-              </div>
-            </div>
-
-            <div class="two-col-grid">
-              <div class="aah-card section-card">
-                <div class="section-head">
-                  <div class="section-title"><MousePointerClick :size="17" class="text-amber" /><h2>入口点击排行</h2></div>
+              <div class="aah-card kpi-card kpi-indigo">
+                <div class="kpi-top">
+                  <span class="kpi-label">全站独立访客 (UV)</span>
+                  <Users :size="16" class="text-indigo" />
                 </div>
-                <div class="rank-list">
-                  <div v-for="t in visitorStats.tools" :key="t.id" class="rank-row">
-                    <span>{{ TOOL_NAMES[t.id] || t.id }}</span>
-                    <span class="aah-mono"><b>{{ fmtNum(t.uv) }}</b> UV · {{ fmtNum(t.pv) }} PV</span>
-                  </div>
+                <div class="kpi-value text-indigo aah-mono">{{ fmtNum(visitorStats.summary.siteUv) }}</div>
+                <div class="kpi-sub">
+                  今日新增 <strong class="aah-mono">{{ fmtNum(visitorStats.summary.todayUv) }}</strong> 位访客
                 </div>
               </div>
-
-              <div class="aah-card section-card">
-                <div class="section-head">
-                  <div class="section-title"><Globe :size="17" class="text-sky" /><h2>地区与设备分布</h2></div>
+              <div class="aah-card kpi-card kpi-sky">
+                <div class="kpi-top">
+                  <span class="kpi-label">全站页面浏览 (PV)</span>
+                  <Eye :size="16" class="text-sky" />
                 </div>
-                <div class="rank-list">
-                  <div v-for="c in visitorStats.countries.slice(0, 6)" :key="c.code" class="rank-row">
-                    <span>{{ COUNTRY_NAMES[c.code] || c.code }}</span>
-                    <span class="aah-mono">{{ fmtNum(c.uv) }} ({{ totalCountryUv ? Math.round((c.uv / totalCountryUv) * 100) : 0 }}%)</span>
-                  </div>
-                  <div class="device-pills">
-                    <span v-for="d in visitorStats.devices" :key="d.name" class="aah-badge">
-                      <component :is="getDeviceIcon(d.name)" :size="12" />
-                      <span>{{ DEVICE_LABELS[d.name] || d.name }} {{ totalDeviceUv ? Math.round((d.uv / totalDeviceUv) * 100) : 0 }}%</span>
-                    </span>
-                  </div>
+                <div class="kpi-value text-sky aah-mono">{{ fmtNum(visitorStats.summary.sitePv) }}</div>
+                <div class="kpi-sub">
+                  今日浏览 <strong class="aah-mono">{{ fmtNum(visitorStats.summary.todayPv) }}</strong> 次
+                </div>
+              </div>
+              <div class="aah-card kpi-card kpi-emerald">
+                <div class="kpi-top">
+                  <span class="kpi-label">入口独立点击访客 (UV)</span>
+                  <MousePointerClick :size="16" class="text-emerald" />
+                </div>
+                <div class="kpi-value text-emerald aah-mono">{{ fmtNum(visitorStats.summary.clickUv) }}</div>
+                <div class="kpi-sub">
+                  总点击 <strong class="aah-mono">{{ fmtNum(visitorStats.summary.clickPv) }}</strong> 次（近 {{ selectedDays }} 天）
+                </div>
+              </div>
+              <div class="aah-card kpi-card kpi-amber">
+                <div class="kpi-top">
+                  <span class="kpi-label">入口点击转化率</span>
+                  <TrendingUp :size="16" class="text-amber" />
+                </div>
+                <div class="kpi-value text-amber aah-mono">{{ visitorCtr }}</div>
+                <div class="kpi-sub">
+                  {{ visitorStats.engine === 'd1' ? 'Cloudflare D1 · 匿名日哈希去重' : 'Cloudflare KV · 去重统计' }}
                 </div>
               </div>
             </div>
 
-            <div v-if="visitorStats.dailyTrend.length" class="aah-card section-card">
+            <!-- 每日真实访客 & 入口点击双柱趋势图 -->
+            <section class="aah-card section-card">
               <div class="section-head">
-                <div class="section-title"><TrendingUp :size="17" class="text-emerald" /><h2>每日真实访客趋势</h2></div>
+                <div class="section-title">
+                  <TrendingUp :size="18" class="text-indigo" />
+                  <h2>近 {{ selectedDays }} 天真实访客与入口点击趋势</h2>
+                </div>
+                <div class="v-legend">
+                  <span class="v-legend-item"><i class="v-dot v-dot-indigo"></i>全站 UV</span>
+                  <span class="v-legend-item"><i class="v-dot v-dot-emerald"></i>入口点击 UV</span>
+                </div>
               </div>
-              <div class="bars-grid bars-7d">
-                <div v-for="d in visitorStats.dailyTrend" :key="d.day" class="bar-col">
-                  <div class="bar-track">
+
+              <div v-if="visitorStats.dailyTrend.length">
+                <div class="v-inspector">
+                  <template v-if="hoveredVisitorDay">
+                    <span class="v-inspector-day aah-mono">{{ hoveredVisitorDay.day }}</span>
+                    <span>全站 <strong class="text-indigo aah-mono">{{ fmtNum(hoveredVisitorDay.siteUv) }}</strong> UV / <span class="aah-mono">{{ fmtNum(hoveredVisitorDay.sitePv) }}</span> PV</span>
+                    <span>入口点击 <strong class="text-emerald aah-mono">{{ fmtNum(hoveredVisitorDay.clickUv) }}</strong> UV / <span class="aah-mono">{{ fmtNum(hoveredVisitorDay.clickPv) }}</span> PV</span>
+                  </template>
+                  <template v-else>
+                    <span>悬停柱体查看当日全站 UV/PV 与入口点击明细</span>
+                  </template>
+                </div>
+
+                <div class="v-chart-wrap">
+                  <div
+                    v-for="d in visitorStats.dailyTrend"
+                    :key="d.day"
+                    class="v-chart-col"
+                    :class="{ active: hoveredVisitorDay?.day === d.day }"
+                    @mouseenter="hoveredVisitorDay = d"
+                    @mouseleave="hoveredVisitorDay = null"
+                  >
+                    <div class="v-bars-pair">
+                      <div
+                        class="v-bar v-bar-indigo"
+                        :style="{ height: `${Math.max(4, Math.round((d.siteUv / maxVisitorTrend) * 100))}%` }"
+                      ></div>
+                      <div
+                        class="v-bar v-bar-emerald"
+                        :style="{ height: `${Math.max(d.clickUv ? 4 : 0, Math.round((d.clickUv / maxVisitorTrend) * 100))}%` }"
+                      ></div>
+                    </div>
+                    <span class="v-chart-label aah-mono">{{ d.day.slice(5) }}</span>
+                  </div>
+                </div>
+              </div>
+              <div v-else class="empty-box">暂无趋势数据</div>
+            </section>
+
+            <!-- 工具与商店入口排行（渐变进度条 + UV/PV 徽章） -->
+            <section class="aah-card section-card">
+              <div class="section-head">
+                <div class="section-title">
+                  <Flame :size="18" class="text-amber" />
+                  <h2>工具与商店入口排行（近 {{ selectedDays }} 天去重 UV）</h2>
+                </div>
+                <span class="v-hint">按真实独立访客数排序，排除刷点击干扰</span>
+              </div>
+
+              <div v-if="!visitorStats.tools.length" class="empty-box">暂无入口点击记录</div>
+              <div v-else class="v-rank-list">
+                <div v-for="item in visitorStats.tools" :key="item.id" class="v-rank-item">
+                  <div class="v-rank-row">
+                    <div>
+                      <div class="v-rank-name">{{ TOOL_NAMES[item.id] || item.id }}</div>
+                      <div class="v-rank-sub aah-mono">
+                        {{ item.id }} · 历史累计点击 {{ fmtNum(item.allTimePv) }}
+                      </div>
+                    </div>
+                    <div class="v-rank-metrics">
+                      <div class="v-metric-pill v-metric-uv">
+                        <span class="v-metric-num aah-mono">{{ fmtNum(item.uv) }}</span>
+                        <span class="v-metric-tag">真实 UV</span>
+                      </div>
+                      <div class="v-metric-pill v-metric-pv">
+                        <span class="v-metric-num aah-mono">{{ fmtNum(item.pv) }}</span>
+                        <span class="v-metric-tag">点击 PV</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="v-prog-track">
                     <div
-                      class="bar-fill bar-fill-emerald"
-                      :style="{ height: `${Math.max(4, Math.round((d.siteUv / maxVisitorTrend) * 100))}%` }"
-                      :title="`${d.day}: ${d.siteUv} UV / ${d.sitePv} PV`"
+                      class="v-prog-fill"
+                      :style="{ width: `${totalToolUv ? Math.round((item.uv / totalToolUv) * 100) : 0}%` }"
                     ></div>
                   </div>
-                  <span class="bar-label aah-mono">{{ d.day.slice(5) }}</span>
                 </div>
               </div>
+            </section>
+
+            <!-- 热门页面 + 地区进度条 + 设备进度条 -->
+            <div class="v-insights-grid">
+              <section class="aah-card section-card">
+                <div class="section-head">
+                  <div class="section-title">
+                    <BarChart3 :size="17" class="text-sky" />
+                    <h2>热门页面</h2>
+                  </div>
+                </div>
+                <div v-if="!visitorStats.topPages.length" class="empty-box">暂无页面访问数据</div>
+                <div v-else class="v-simple-list">
+                  <div v-for="p in visitorStats.topPages" :key="p.path" class="v-simple-row">
+                    <div class="v-simple-left">
+                      <div class="v-simple-name">{{ PAGE_NAMES[p.path] || p.path }}</div>
+                      <div class="v-simple-sub aah-mono">{{ p.path }}</div>
+                    </div>
+                    <div class="v-simple-right aah-mono">
+                      <span class="text-indigo">{{ fmtNum(p.uv) }} UV</span>
+                      <span class="v-muted"> / {{ fmtNum(p.pv) }} PV</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="aah-card section-card">
+                <div class="section-head">
+                  <div class="section-title">
+                    <Globe :size="17" class="text-emerald" />
+                    <h2>访客地区分布</h2>
+                  </div>
+                </div>
+                <div v-if="!visitorStats.countries.length" class="empty-box">暂无地区数据</div>
+                <div v-else class="v-simple-list">
+                  <div v-for="c in visitorStats.countries" :key="c.code" class="v-bar-row">
+                    <div class="v-simple-row">
+                      <span>{{ COUNTRY_NAMES[c.code] || c.code }} <small class="v-muted aah-mono">({{ c.code }})</small></span>
+                      <span class="aah-mono">
+                        {{ fmtNum(c.uv) }}
+                        <small class="v-muted">
+                          ({{ totalCountryUv ? Math.round((c.uv / totalCountryUv) * 100) : 0 }}%)
+                        </small>
+                      </span>
+                    </div>
+                    <div class="v-prog-track v-prog-track-sm">
+                      <div
+                        class="v-prog-fill-emerald"
+                        :style="{ width: `${totalCountryUv ? Math.round((c.uv / totalCountryUv) * 100) : 0}%` }"
+                      ></div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="aah-card section-card">
+                <div class="section-head">
+                  <div class="section-title">
+                    <Monitor :size="17" class="text-amber" />
+                    <h2>访客设备类型</h2>
+                  </div>
+                </div>
+                <div v-if="!visitorStats.devices.length" class="empty-box">暂无设备数据</div>
+                <div v-else class="v-simple-list">
+                  <div v-for="d in visitorStats.devices" :key="d.name" class="v-bar-row">
+                    <div class="v-simple-row">
+                      <span class="v-device-name">
+                        <component :is="getDeviceIcon(d.name)" :size="15" />
+                        <span>{{ DEVICE_LABELS[d.name] || d.name }}</span>
+                      </span>
+                      <span class="aah-mono">
+                        {{ fmtNum(d.uv) }}
+                        <small class="v-muted">
+                          ({{ totalDeviceUv ? Math.round((d.uv / totalDeviceUv) * 100) : 0 }}%)
+                        </small>
+                      </span>
+                    </div>
+                    <div class="v-prog-track v-prog-track-sm">
+                      <div
+                        class="v-prog-fill-amber"
+                        :style="{ width: `${totalDeviceUv ? Math.round((d.uv / totalDeviceUv) * 100) : 0}%` }"
+                      ></div>
+                    </div>
+                  </div>
+                </div>
+              </section>
             </div>
           </template>
         </section>
@@ -1135,36 +1305,250 @@ onBeforeUnmount(() => {
   margin-top: 2px;
 }
 
-.two-col-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+.v-hint,
+.v-muted {
+  font-size: 12px;
+  color: #64748b;
 }
 
-.rank-list {
+.v-legend {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.v-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.v-dot-indigo { background: #6366f1; }
+.v-dot-emerald { background: #10b981; }
+
+.v-inspector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 13px;
+  color: #94a3b8;
+  margin-bottom: 16px;
+}
+
+.v-inspector-day {
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.v-chart-wrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 180px;
+  padding-top: 12px;
+  overflow-x: auto;
+}
+
+.v-chart-col {
+  flex: 1 0 28px;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  cursor: pointer;
+  padding: 4px 2px;
+  border-radius: 8px;
+  transition: background 0.15s ease;
+}
+
+.v-chart-col:hover,
+.v-chart-col.active {
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.v-bars-pair {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+
+.v-bar {
+  width: 10px;
+  max-width: 42%;
+  border-radius: 4px 4px 2px 2px;
+  transition: height 0.3s ease;
+}
+
+.v-bar-indigo { background: linear-gradient(180deg, #818cf8, #4f46e5); }
+.v-bar-emerald { background: linear-gradient(180deg, #34d399, #059669); }
+
+.v-chart-label {
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.v-chart-col.active .v-chart-label {
+  color: #e2e8f0;
+}
+
+.v-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.v-rank-item {
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.v-rank-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.v-rank-name {
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.v-rank-sub {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 3px;
+}
+
+.v-rank-metrics {
+  display: flex;
   gap: 10px;
 }
 
-.rank-row {
+.v-metric-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.v-metric-uv {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #6ee7b7;
+}
+
+.v-metric-pv {
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.26);
+  color: #a5b4fc;
+}
+
+.v-metric-num {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.v-metric-tag {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.v-prog-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.55);
+  overflow: hidden;
+}
+
+.v-prog-track-sm {
+  height: 6px;
+}
+
+.v-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #6366f1);
+  transition: width 0.35s ease;
+}
+
+.v-prog-fill-emerald {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #34d399, #059669);
+  transition: width 0.35s ease;
+}
+
+.v-prog-fill-amber {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fbbf24, #d97706);
+  transition: width 0.35s ease;
+}
+
+.v-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 18px;
+  margin-bottom: 20px;
+}
+
+.v-insights-grid .section-card {
+  margin-bottom: 0;
+}
+
+.v-simple-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.v-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v-simple-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: rgba(15, 23, 42, 0.55);
   font-size: 13px;
-  color: #cbd5e1;
+  color: #e2e8f0;
 }
 
-.device-pills {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 6px;
-}
+.v-simple-left { min-width: 0; }
+.v-simple-name { font-weight: 600; color: #f8fafc; }
+.v-simple-sub { font-size: 11px; color: #64748b; }
+.v-simple-right { white-space: nowrap; font-size: 12px; }
+.v-device-name { display: inline-flex; align-items: center; gap: 7px; }
 
 .tier-hint-card {
   display: flex;
