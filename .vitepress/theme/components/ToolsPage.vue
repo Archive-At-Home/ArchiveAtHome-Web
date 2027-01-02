@@ -47,7 +47,7 @@ const shopChannels: ToolItem[] = [
     title: 'xMomo 商店',
     badge: '唯一推荐商店',
     badgeClass: 'aah-badge-indigo',
-    desc: '本站唯一推荐的自动化商店渠道，支持 EHentai 里站账户以及 GP / Credits / Hath 等相关服务购买。网页商店重建中，目前通过 Telegram Bot 下单。',
+    desc: '本站唯一推荐的自动化商店渠道，支持 EHentai 里站账户等相关服务购买。网页商店重建中，目前通过 Telegram Bot 下单。',
     cta: '打开商店 Bot (@tomomoax_bot)',
     href: 'https://t.me/tomomoax_bot',
   },
