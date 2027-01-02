@@ -538,18 +538,35 @@ async function handleForceDowngradeLite() {
 
 // Defense mode & user breakdown stats
 const userStats = ref<AdminUserStats | null>(null)
+const userStatsDays = ref<7 | 14 | 30>(14)
 const loadingUserStats = ref(false)
 
-async function loadUserStats() {
+async function loadUserStats(days: 7 | 14 | 30 = userStatsDays.value) {
   if (!isSiteAdmin.value) return
+  userStatsDays.value = days
   loadingUserStats.value = true
   try {
-    userStats.value = await adminGetUserStats()
+    userStats.value = await adminGetUserStats(days)
   } catch {
     // ignore
   } finally {
     loadingUserStats.value = false
   }
+}
+
+const maxDailyUserMetric = computed(() => {
+  const list = userStats.value?.daily || []
+  let maxVal = 1
+  for (const d of list) {
+    maxVal = Math.max(maxVal, d.total, d.bound_new)
+  }
+  return maxVal
+})
+
+function userBarPct(val: number): string {
+  if (!val || val <= 0) return '0%'
+  const pct = Math.round((val / maxDailyUserMetric.value) * 100)
+  return `${Math.max(6, Math.min(100, pct))}%`
 }
 
 function pctOfUsers(n: number): string {
@@ -1797,58 +1814,138 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
             </div>
           </section>
 
-          <!-- 全站用户绑定构成（仅管理员可见，不含个人隐私信息） -->
+          <!-- 全站用户绑定构成与增长看板（仅管理员可见，不含个人隐私信息） -->
           <section v-if="isSiteAdmin" class="aah-card section-card">
             <div class="section-head">
               <div class="section-title">
                 <Users :size="18" class="text-sky" />
-                <h2>用户账户构成统计</h2>
+                <h2>用户账户构成与增长看板</h2>
               </div>
-              <button
-                type="button"
-                class="aah-btn aah-btn-secondary btn-sm"
-                :disabled="loadingUserStats"
-                @click="loadUserStats"
-              >
-                <Loader2 v-if="loadingUserStats" :size="13" class="spin" />
-                <RefreshCw v-else :size="13" />
-                <span>刷新统计</span>
-              </button>
+              <div class="ustat-head-actions">
+                <div class="ustat-range-group">
+                  <button
+                    v-for="d in ([7, 14, 30] as const)"
+                    :key="d"
+                    type="button"
+                    class="ustat-range-btn"
+                    :class="{ active: userStatsDays === d }"
+                    :disabled="loadingUserStats"
+                    @click="loadUserStats(d)"
+                  >
+                    {{ d }}天
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="aah-btn aah-btn-secondary btn-sm"
+                  :disabled="loadingUserStats"
+                  @click="loadUserStats()"
+                >
+                  <Loader2 v-if="loadingUserStats" :size="13" class="spin" />
+                  <RefreshCw v-else :size="13" />
+                  <span>刷新</span>
+                </button>
+              </div>
             </div>
 
-            <div v-if="userStats" class="user-stats-grid">
-              <div class="ustat-card ustat-total">
-                <div class="ustat-label">总注册用户</div>
-                <div class="ustat-val aah-mono">{{ formatNumber(userStats.total_users) }}</div>
-                <div class="ustat-sub">
-                  近 7 天新增 <strong>+{{ formatNumber(userStats.new_7d) }}</strong>
-                  <template v-if="userStats.banned_users > 0"> · 已封禁 {{ formatNumber(userStats.banned_users) }}</template>
+            <template v-if="userStats">
+              <div class="user-stats-grid">
+                <div class="ustat-card ustat-total">
+                  <div class="ustat-label">总注册用户</div>
+                  <div class="ustat-val aah-mono">{{ formatNumber(userStats.total_users) }}</div>
+                  <div class="ustat-sub">
+                    24h <strong>+{{ formatNumber(userStats.new_24h) }}</strong> · 7天 <strong>+{{ formatNumber(userStats.new_7d) }}</strong>
+                    <template v-if="userStats.banned_users > 0"> · 封禁 {{ formatNumber(userStats.banned_users) }}</template>
+                  </div>
+                </div>
+                <div class="ustat-card ustat-tg">
+                  <div class="ustat-label">仅 Telegram 用户</div>
+                  <div class="ustat-val aah-mono">{{ formatNumber(userStats.tg_only) }}</div>
+                  <div class="ustat-sub">
+                    占比 {{ pctOfUsers(userStats.tg_only) }} · 含 TG 合计 <strong>{{ formatNumber(userStats.tg_total) }}</strong>
+                  </div>
+                </div>
+                <div class="ustat-card ustat-google">
+                  <div class="ustat-label">仅 Google 用户</div>
+                  <div class="ustat-val aah-mono">{{ formatNumber(userStats.google_only) }}</div>
+                  <div class="ustat-sub">
+                    占比 {{ pctOfUsers(userStats.google_only) }} · 含 Google 合计 <strong>{{ formatNumber(userStats.google_total) }}</strong>
+                  </div>
+                </div>
+                <div class="ustat-card ustat-both">
+                  <div class="ustat-label">Telegram + Google 双绑</div>
+                  <div class="ustat-val aah-mono">{{ formatNumber(userStats.tg_and_google) }}</div>
+                  <div class="ustat-sub">
+                    占比 {{ pctOfUsers(userStats.tg_and_google) }} · 7天新增双绑 <strong>+{{ formatNumber(userStats.bound_7d) }}</strong>
+                  </div>
                 </div>
               </div>
-              <div class="ustat-card ustat-tg">
-                <div class="ustat-label">仅 Telegram 用户</div>
-                <div class="ustat-val aah-mono">{{ formatNumber(userStats.tg_only) }}</div>
-                <div class="ustat-sub">
-                  占比 {{ pctOfUsers(userStats.tg_only) }} · 含 TG 合计 <strong>{{ formatNumber(userStats.tg_total) }}</strong>
+
+              <!-- 每日新增注册 & 双绑转化看板 -->
+              <div class="ugrowth-panel">
+                <div class="ugrowth-top">
+                  <div class="ugrowth-title">
+                    <strong>近 {{ userStats.days }} 天新增用户与双绑趋势</strong>
+                    <span class="ugrowth-tz">北京时间 · 含老号补绑转化</span>
+                  </div>
+                  <div class="ugrowth-pills">
+                    <span class="ug-pill">
+                      总新注册 <strong class="aah-mono">+{{ formatNumber(userStats.period.total) }}</strong>
+                    </span>
+                    <span class="ug-pill ug-pill-tg">
+                      <i class="ug-dot dot-tg" />TG 新注册 <strong class="aah-mono">+{{ formatNumber(userStats.period.tg_new) }}</strong>
+                    </span>
+                    <span class="ug-pill ug-pill-g">
+                      <i class="ug-dot dot-g" />Google 新注册 <strong class="aah-mono">+{{ formatNumber(userStats.period.google_new) }}</strong>
+                    </span>
+                    <span class="ug-pill ug-pill-bind">
+                      <i class="ug-dot dot-bind" />新增双绑 <strong class="aah-mono">+{{ formatNumber(userStats.period.bound_new) }}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="ugrowth-chart" :class="{ compact: userStats.days >= 30 }">
+                  <div
+                    v-for="(item, idx) in userStats.daily"
+                    :key="item.day"
+                    class="ug-col"
+                    :title="`${item.day}\n总新注册：${item.total}（TG ${item.tg_new} / Google ${item.google_new}）\n当日新增双绑：${item.bound_new}`"
+                  >
+                    <div class="ug-val aah-mono">
+                      {{ item.total > 0 ? item.total : '' }}
+                    </div>
+                    <div class="ug-bars">
+                      <div class="ug-stack-bar">
+                        <div
+                          v-if="item.google_new > 0"
+                          class="ug-seg seg-g"
+                          :style="{ height: userBarPct(item.google_new) }"
+                        />
+                        <div
+                          v-if="item.tg_new > 0"
+                          class="ug-seg seg-tg"
+                          :style="{ height: userBarPct(item.tg_new) }"
+                        />
+                      </div>
+                      <div class="ug-bind-bar">
+                        <div
+                          v-if="item.bound_new > 0"
+                          class="ug-seg seg-bind"
+                          :style="{ height: userBarPct(item.bound_new) }"
+                        />
+                      </div>
+                    </div>
+                    <div class="ug-date aah-mono">
+                      <template v-if="userStats.days <= 14 || idx % 3 === 0 || idx === userStats.daily.length - 1">
+                        {{ item.label }}
+                      </template>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div class="ustat-card ustat-google">
-                <div class="ustat-label">仅 Google 用户</div>
-                <div class="ustat-val aah-mono">{{ formatNumber(userStats.google_only) }}</div>
-                <div class="ustat-sub">
-                  占比 {{ pctOfUsers(userStats.google_only) }} · 含 Google 合计 <strong>{{ formatNumber(userStats.google_total) }}</strong>
-                </div>
-              </div>
-              <div class="ustat-card ustat-both">
-                <div class="ustat-label">Telegram + Google 双绑</div>
-                <div class="ustat-val aah-mono">{{ formatNumber(userStats.tg_and_google) }}</div>
-                <div class="ustat-sub">
-                  占比 {{ pctOfUsers(userStats.tg_and_google) }}
-                </div>
-              </div>
-            </div>
+            </template>
             <div v-else class="empty-box">
-              {{ loadingUserStats ? '正在统计全站用户构成…' : '暂无用户统计数据' }}
+              {{ loadingUserStats ? '正在统计全站用户构成与增长…' : '暂无用户统计数据' }}
             </div>
           </section>
 
@@ -4179,5 +4276,194 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
 
 .ustat-sub strong {
   color: #e2e8f0;
+}
+
+.ustat-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ustat-range-group {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.ustat-range-btn {
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ustat-range-btn:hover {
+  color: #e2e8f0;
+}
+
+.ustat-range-btn.active {
+  background: rgba(99, 102, 241, 0.28);
+  color: #e0e7ff;
+}
+
+.ugrowth-panel {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ugrowth-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.ugrowth-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13.5px;
+  color: #e2e8f0;
+}
+
+.ugrowth-tz {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.ugrowth-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ug-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.ug-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dot-tg { background: #38bdf8; }
+.dot-g { background: #fbbf24; }
+.dot-bind { background: #34d399; }
+
+.ugrowth-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 152px;
+  padding: 12px 8px 4px;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  overflow-x: auto;
+}
+
+.ugrowth-chart.compact {
+  gap: 3px;
+}
+
+.ug-col {
+  flex: 1 1 0;
+  min-width: 20px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.ugrowth-chart.compact .ug-col {
+  min-width: 12px;
+}
+
+.ug-val {
+  font-size: 10.5px;
+  color: #94a3b8;
+  min-height: 14px;
+  line-height: 14px;
+}
+
+.ug-bars {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+}
+
+.ug-stack-bar,
+.ug-bind-bar {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 1px;
+}
+
+.ug-stack-bar {
+  width: 12px;
+}
+
+.ug-bind-bar {
+  width: 6px;
+}
+
+.ugrowth-chart.compact .ug-stack-bar {
+  width: 7px;
+}
+
+.ugrowth-chart.compact .ug-bind-bar {
+  width: 4px;
+}
+
+.ug-seg {
+  width: 100%;
+  border-radius: 3px 3px 1px 1px;
+  transition: height 0.25s ease;
+}
+
+.seg-tg {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+}
+
+.seg-g {
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+}
+
+.seg-bind {
+  background: linear-gradient(180deg, #34d399, #059669);
+}
+
+.ug-date {
+  font-size: 10px;
+  color: #64748b;
+  min-height: 14px;
+  white-space: nowrap;
 }
 </style>

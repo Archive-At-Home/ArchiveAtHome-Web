@@ -1106,8 +1106,18 @@ export async function adminDeleteRedeemCode(code: string): Promise<{ ok: boolean
   )
 }
 
+export interface AdminUserDailyGrowth {
+  day: string
+  label: string
+  total: number
+  tg_new: number
+  google_new: number
+  bound_new: number
+}
+
 export interface AdminUserStats {
   ok: boolean
+  days: number
   total_users: number
   tg_only: number
   google_only: number
@@ -1115,13 +1125,22 @@ export interface AdminUserStats {
   tg_total: number
   google_total: number
   banned_users: number
+  new_24h: number
   new_7d: number
+  bound_7d: number
+  period: {
+    total: number
+    tg_new: number
+    google_new: number
+    bound_new: number
+  }
+  daily: AdminUserDailyGrowth[]
   generated_at: string
 }
 
-export async function adminGetUserStats(): Promise<AdminUserStats> {
+export async function adminGetUserStats(days: 7 | 14 | 30 = 14): Promise<AdminUserStats> {
   if (!state.apiKey) throw new Error('请先登录管理员账号')
-  return await requestJson('/api/admin/user-stats', { method: 'GET' }, state.apiKey)
+  return await requestJson(`/api/admin/user-stats?days=${days}`, { method: 'GET' }, state.apiKey)
 }
 
 export async function adminGetPartnerBots(): Promise<{
