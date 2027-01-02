@@ -1,6 +1,6 @@
 ---
 layout: page
-title: 工具、商店与友情链接
+title: 实用工具与社区导航
 sidebar: false
 aside: false
 footer: false

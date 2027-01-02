@@ -77,9 +77,9 @@ interface VisitorStatsResponse {
 const TOOL_NAMES: Record<string, string> = {
   'hv-pocket': 'HV Pocket 官网',
   'userscript-install': 'A@H 油猴脚本 (一键安装)',
-  'cookie-main': '里站 Cookie 主入口 (ex.xmomo.net)',
-  'cookie-backup': '里站 Cookie 备用入口',
-  'xmomo-shop': 'xMomo 商店 (@tomomoax_bot)',
+  'cookie-main': '会话导出工具主入口 (ex.xmomo.net)',
+  'cookie-backup': '会话导出工具备用入口',
+  'xmomo-shop': 'xMomo 社区服务 (@tomomoax_bot)',
 }
 
 const PAGE_NAMES: Record<string, string> = {
@@ -816,12 +816,12 @@ onBeforeUnmount(() => {
               <div v-else class="empty-box">暂无趋势数据</div>
             </section>
 
-            <!-- 工具与商店入口排行（渐变进度条 + UV/PV 徽章） -->
+            <!-- 工具与外链入口排行（渐变进度条 + UV/PV 徽章） -->
             <section class="aah-card section-card">
               <div class="section-head">
                 <div class="section-title">
                   <Flame :size="18" class="text-amber" />
-                  <h2>工具与商店入口排行（近 {{ selectedDays }} 天去重 UV）</h2>
+                  <h2>工具与外链入口排行（近 {{ selectedDays }} 天去重 UV）</h2>
                 </div>
                 <span class="v-hint">按真实独立访客数排序，排除刷点击干扰</span>
               </div>

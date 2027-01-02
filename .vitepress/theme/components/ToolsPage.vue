@@ -3,14 +3,14 @@ import {
   AlertTriangle,
   BarChart3,
   Code2,
-  Cookie,
+  Compass,
   Download,
   ExternalLink,
+  KeyRound,
   Link2,
   Puzzle,
-  ShoppingCart,
   Smartphone,
-  Store,
+  Sparkles,
   Wrench,
 } from 'lucide-vue-next'
 import SiteFooter from './SiteFooter.vue'
@@ -44,11 +44,11 @@ const friendProjects: ToolItem[] = [
 const shopChannels: ToolItem[] = [
   {
     id: 'xmomo-shop',
-    title: 'xMomo 商店',
-    badge: '唯一推荐商店',
+    title: 'xMomo 社区服务',
+    badge: '合作渠道',
     badgeClass: 'aah-badge-indigo',
-    desc: '本站唯一推荐的自动化商店渠道，支持 EHentai 里站账户等相关服务购买。网页商店重建中，目前通过 Telegram Bot 下单。',
-    cta: '打开商店 Bot (@tomomoax_bot)',
+    desc: '社区长期合作的自助服务渠道，提供相关周边支持与咨询。网页入口升级维护中，当前可通过 Telegram Bot 自助访问。',
+    cta: '前往 @tomomoax_bot',
     href: 'https://t.me/tomomoax_bot',
   },
 ]
@@ -61,20 +61,20 @@ const USERSCRIPT_REPO_URL =
 const utilityTools: ToolItem[] = [
   {
     id: 'cookie-main',
-    title: '里站 Cookie 获取',
+    title: '登录会话诊断与导出',
     badge: '主入口',
     badgeClass: 'aah-badge-emerald',
-    desc: '通过多个地区节点获取 ExHentai 登录 Cookie，解决部分地区网络无法正常访问或导出的难题。安全透明，不保存任何用户凭据。',
-    cta: '打开工具网页 (ex.xmomo.net)',
+    desc: '协助排查跨境网络环境下的浏览器会话异常，方便用户自助导出本地登录凭证用于客户端配置。无状态运行，不保存任何用户凭据。',
+    cta: '打开工具 (ex.xmomo.net)',
     href: 'https://ex.xmomo.net/',
   },
   {
     id: 'cookie-backup',
-    title: '里站 Cookie 获取 (备用)',
+    title: '登录会话导出工具 (备用)',
     badge: '备用入口',
     badgeClass: '',
-    desc: '另一个备用的 ExHentai 登录 Cookie 提取通道。主入口获取不到时可以尝试此备用入口。',
-    cta: '打开工具网页 (备用入口)',
+    desc: '备用的会话凭证导出与连通性检测通道，主入口访问异常时可切换尝试。',
+    cta: '打开备用通道',
     href: 'https://exhentai-igneous-generator.pages.dev/',
   },
 ]
@@ -90,9 +90,9 @@ function track(tool: string) {
       <div class="tools-header">
         <div>
           <span class="aah-badge aah-badge-indigo">社区生态</span>
-          <h1 class="aah-page-title">工具、商店与友情链接</h1>
+          <h1 class="aah-page-title">实用工具与社区导航</h1>
           <p class="aah-page-desc">
-            聚合站长关联项目、推荐商店以及实用归档辅助工具。
+            聚合站长关联项目、社区合作渠道以及实用归档辅助工具。
           </p>
         </div>
         <a v-if="canViewMonitor" href="/stats" class="aah-btn aah-btn-secondary">
@@ -105,7 +105,7 @@ function track(tool: string) {
         <AlertTriangle :size="18" class="shrink-icon" />
         <p>
           <strong>安全提示：</strong>
-          第三方工具及账户交易属于外部链接，请注意保护个人隐私与财产安全。本站仅作资源索引，不对第三方服务做任何形式的担保。
+          外部社区渠道与第三方工具均由独立维护者提供，使用前请注意保护个人隐私与账号安全。本站仅作导航索引，不对外部服务做任何形式的担保。
         </p>
       </div>
 
@@ -150,9 +150,9 @@ function track(tool: string) {
       <section class="tools-section">
         <div class="section-label">
           <span class="label-icon label-indigo">
-            <Store :size="18" />
+            <Compass :size="18" />
           </span>
-          <h2>推荐商店</h2>
+          <h2>社区合作服务</h2>
         </div>
 
         <div class="cards-grid">
@@ -164,7 +164,7 @@ function track(tool: string) {
             <div>
               <div class="card-top">
                 <div class="card-icon icon-indigo">
-                  <ShoppingCart :size="22" />
+                  <Sparkles :size="22" />
                 </div>
                 <span class="aah-badge" :class="item.badgeClass">{{ item.badge }}</span>
               </div>
@@ -248,7 +248,7 @@ function track(tool: string) {
             <div>
               <div class="card-top">
                 <div class="card-icon icon-emerald">
-                  <Cookie :size="22" />
+                  <KeyRound :size="22" />
                 </div>
                 <span class="aah-badge" :class="item.badgeClass">{{ item.badge }}</span>
               </div>

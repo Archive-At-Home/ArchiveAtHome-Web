@@ -150,7 +150,7 @@ const paths = [
           </a>
           <a href="/tools" class="aah-btn aah-btn-secondary hero-btn-lg">
             <Wrench :size="18" />
-            <span>小工具 / 商店</span>
+            <span>实用工具箱</span>
           </a>
           <a
             href="https://t.me/ArchiveAtHome"

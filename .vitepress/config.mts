@@ -85,7 +85,7 @@ export default defineConfig({
           collapsed: false,
           items: [
             { text: '账户与在线解析', link: '/account' },
-            { text: '实用工具与商店', link: '/tools' },
+            { text: '实用工具箱', link: '/tools' },
           ],
         },
       ],
