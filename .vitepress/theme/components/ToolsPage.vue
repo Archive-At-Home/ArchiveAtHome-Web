@@ -61,20 +61,20 @@ const USERSCRIPT_REPO_URL =
 const utilityTools: ToolItem[] = [
   {
     id: 'cookie-main',
-    title: '登录会话诊断与导出',
+    title: 'igneous 获取工具',
     badge: '主入口',
     badgeClass: 'aah-badge-emerald',
-    desc: '协助排查跨境网络环境下的浏览器会话异常，方便用户自助导出本地登录凭证用于客户端配置。无状态运行，不保存任何用户凭据。',
+    desc: '通过多地区节点自助提取本地登录凭证（igneous），解决部分网络环境下无法正常获取或导出的问题。无状态运行，不保存任何用户凭据。',
     cta: '打开工具 (ex.xmomo.net)',
     href: 'https://ex.xmomo.net/',
   },
   {
     id: 'cookie-backup',
-    title: '登录会话导出工具 (备用)',
+    title: 'igneous 获取工具 (备用)',
     badge: '备用入口',
     badgeClass: '',
-    desc: '备用的会话凭证导出与连通性检测通道，主入口访问异常时可切换尝试。',
-    cta: '打开备用通道',
+    desc: '备用的 igneous 凭证提取通道，主入口获取异常时可切换尝试。',
+    cta: '打开备用入口',
     href: 'https://exhentai-igneous-generator.pages.dev/',
   },
 ]
