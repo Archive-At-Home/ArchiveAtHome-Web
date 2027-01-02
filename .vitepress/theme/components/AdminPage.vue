@@ -193,7 +193,7 @@ const nodeBindingMap = computed(() => {
 })
 
 // Node owner notifications via @ArchiveAtHome_Loginbot (CF Root Admin only)
-const LATEST_NODE_VERSION = 'v0.8.4'
+const LATEST_NODE_VERSION = 'v0.8.5'
 const notifyPanelRef = ref<HTMLElement | null>(null)
 const selectedNotifyNodes = ref<string[]>([])
 const notifyTitle = ref('🚀 节点版本升级提醒')
