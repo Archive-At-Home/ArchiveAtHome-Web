@@ -31,10 +31,12 @@ import {
   Sparkles,
   Trash2,
   UserCog,
+  Users,
 } from 'lucide-vue-next'
 import SiteFooter from './SiteFooter.vue'
 import {
   type AdminHealthResponse,
+  type AdminUserStats,
   type DefenseMode,
   type DefenseModeState,
   type MailMessageRecord,
@@ -62,6 +64,7 @@ const {
   adminLogin,
   adminLogout,
   adminGetHealth,
+  adminGetUserStats,
   adminGetUser,
   adminSetUserStatus,
   adminSetUserLevel,
@@ -190,7 +193,7 @@ const nodeBindingMap = computed(() => {
 })
 
 // Node owner notifications via @ArchiveAtHome_Loginbot (CF Root Admin only)
-const LATEST_NODE_VERSION = 'v0.8.3'
+const LATEST_NODE_VERSION = 'v0.8.4'
 const notifyPanelRef = ref<HTMLElement | null>(null)
 const selectedNotifyNodes = ref<string[]>([])
 const notifyTitle = ref('🚀 节点版本升级提醒')
@@ -531,6 +534,28 @@ async function handleForceDowngradeLite() {
   if (!targetProfile.value) return
   editLevel.value = -1
   await handleUpdateLevel()
+}
+
+// Defense mode & user breakdown stats
+const userStats = ref<AdminUserStats | null>(null)
+const loadingUserStats = ref(false)
+
+async function loadUserStats() {
+  if (!isSiteAdmin.value) return
+  loadingUserStats.value = true
+  try {
+    userStats.value = await adminGetUserStats()
+  } catch {
+    // ignore
+  } finally {
+    loadingUserStats.value = false
+  }
+}
+
+function pctOfUsers(n: number): string {
+  const total = userStats.value?.total_users || 0
+  if (!total) return '0%'
+  return `${((n / total) * 100).toFixed(1)}%`
 }
 
 async function loadDefenseMode() {
@@ -1191,6 +1216,7 @@ onMounted(async () => {
       loadMailConfig(),
       loadEcosystemData(),
       loadDefenseMode(),
+      loadUserStats(),
       isRootTgAdmin.value ? loadNodeNotifications() : Promise.resolve(),
     ])
   } else if (canViewMonitor.value) {
@@ -1208,6 +1234,7 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
       loadMailConfig(),
       loadEcosystemData(),
       loadDefenseMode(),
+      loadUserStats(),
       rootAdmin ? loadNodeNotifications() : Promise.resolve(),
     ])
   } else if (monitor) {
@@ -1767,6 +1794,61 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
               >
                 <span>🔴 开启激进防御（全员降 Lv.-1）</span>
               </button>
+            </div>
+          </section>
+
+          <!-- 全站用户绑定构成（仅管理员可见，不含个人隐私信息） -->
+          <section v-if="isSiteAdmin" class="aah-card section-card">
+            <div class="section-head">
+              <div class="section-title">
+                <Users :size="18" class="text-sky" />
+                <h2>用户账户构成统计</h2>
+              </div>
+              <button
+                type="button"
+                class="aah-btn aah-btn-secondary btn-sm"
+                :disabled="loadingUserStats"
+                @click="loadUserStats"
+              >
+                <Loader2 v-if="loadingUserStats" :size="13" class="spin" />
+                <RefreshCw v-else :size="13" />
+                <span>刷新统计</span>
+              </button>
+            </div>
+
+            <div v-if="userStats" class="user-stats-grid">
+              <div class="ustat-card ustat-total">
+                <div class="ustat-label">总注册用户</div>
+                <div class="ustat-val aah-mono">{{ formatNumber(userStats.total_users) }}</div>
+                <div class="ustat-sub">
+                  近 7 天新增 <strong>+{{ formatNumber(userStats.new_7d) }}</strong>
+                  <template v-if="userStats.banned_users > 0"> · 已封禁 {{ formatNumber(userStats.banned_users) }}</template>
+                </div>
+              </div>
+              <div class="ustat-card ustat-tg">
+                <div class="ustat-label">仅 Telegram 用户</div>
+                <div class="ustat-val aah-mono">{{ formatNumber(userStats.tg_only) }}</div>
+                <div class="ustat-sub">
+                  占比 {{ pctOfUsers(userStats.tg_only) }} · 含 TG 合计 <strong>{{ formatNumber(userStats.tg_total) }}</strong>
+                </div>
+              </div>
+              <div class="ustat-card ustat-google">
+                <div class="ustat-label">仅 Google 用户</div>
+                <div class="ustat-val aah-mono">{{ formatNumber(userStats.google_only) }}</div>
+                <div class="ustat-sub">
+                  占比 {{ pctOfUsers(userStats.google_only) }} · 含 Google 合计 <strong>{{ formatNumber(userStats.google_total) }}</strong>
+                </div>
+              </div>
+              <div class="ustat-card ustat-both">
+                <div class="ustat-label">Telegram + Google 双绑</div>
+                <div class="ustat-val aah-mono">{{ formatNumber(userStats.tg_and_google) }}</div>
+                <div class="ustat-sub">
+                  占比 {{ pctOfUsers(userStats.tg_and_google) }}
+                </div>
+              </div>
+            </div>
+            <div v-else class="empty-box">
+              {{ loadingUserStats ? '正在统计全站用户构成…' : '暂无用户统计数据' }}
             </div>
           </section>
 
@@ -4048,5 +4130,54 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
   background: rgba(2, 6, 23, 0.45);
   margin-bottom: 6px;
   font-size: 12.5px;
+}
+
+.user-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.ustat-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.48);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.ustat-tg {
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+.ustat-google {
+  border-color: rgba(251, 191, 36, 0.28);
+}
+
+.ustat-both {
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+.ustat-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  margin-bottom: 6px;
+}
+
+.ustat-val {
+  font-size: 26px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.15;
+  margin-bottom: 6px;
+}
+
+.ustat-sub {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.ustat-sub strong {
+  color: #e2e8f0;
 }
 </style>

@@ -1106,6 +1106,24 @@ export async function adminDeleteRedeemCode(code: string): Promise<{ ok: boolean
   )
 }
 
+export interface AdminUserStats {
+  ok: boolean
+  total_users: number
+  tg_only: number
+  google_only: number
+  tg_and_google: number
+  tg_total: number
+  google_total: number
+  banned_users: number
+  new_7d: number
+  generated_at: string
+}
+
+export async function adminGetUserStats(): Promise<AdminUserStats> {
+  if (!state.apiKey) throw new Error('请先登录管理员账号')
+  return await requestJson('/api/admin/user-stats', { method: 'GET' }, state.apiKey)
+}
+
 export async function adminGetPartnerBots(): Promise<{
   db_enabled: boolean
   bots: PartnerBotItem[]
@@ -1534,6 +1552,7 @@ export function useAuthStore() {
     adminLogin,
     adminLogout,
     adminGetHealth,
+    adminGetUserStats,
     adminGetUser,
     adminSetUserStatus,
     adminSetUserLevel,
