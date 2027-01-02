@@ -96,7 +96,7 @@ const {
 } = useAuthStore()
 
 // Workspace active tab
-const activeTab = ref<'overview' | 'ecosystem' | 'sign' | 'mail'>('overview')
+const activeTab = ref<'overview' | 'users' | 'ecosystem' | 'sign' | 'mail'>('overview')
 const ecoSubTab = ref<'roles' | 'sponsors' | 'bots'>('roles')
 
 // Roles (D1 + env root)
@@ -1364,7 +1364,22 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
             @click="activeTab = 'overview'; adminError = ''"
           >
             <Server :size="15" />
-            <span>节点与用户</span>
+            <span>节点监控</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab"
+            :class="{ active: activeTab === 'users' }"
+            @click="activeTab = 'users'; adminError = ''; loadUserStats(); loadDefenseMode()"
+          >
+            <Users :size="15" />
+            <span>用户与防御</span>
+            <span
+              v-if="defenseState.mode !== 'off'"
+              class="tab-alert-dot"
+              :class="defenseState.mode === 'aggressive' ? 'dot-rose' : 'dot-amber'"
+              :title="defenseState.mode === 'aggressive' ? '激进防御已开启' : '保守防御已开启'"
+            />
           </button>
           <button
             type="button"
@@ -1748,9 +1763,14 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
               </div>
             </div>
           </section>
+        </template>
 
+        <!-- ═══════════════════════════════════════════ -->
+        <!-- Tab 2: 用户构成、新增增长与平台防御模式      -->
+        <!-- ═══════════════════════════════════════════ -->
+        <template v-else-if="isSiteAdmin && activeTab === 'users'">
           <!-- 平台防御模式（管理员可用，与登录 Bot 双向实时同步） -->
-          <section v-if="isSiteAdmin" class="aah-card section-card">
+          <section class="aah-card section-card">
             <div class="section-head">
               <div class="section-title">
                 <Shield :size="18" class="text-amber" />
@@ -4465,5 +4485,23 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
   color: #64748b;
   min-height: 14px;
   white-space: nowrap;
+}
+
+.tab-alert-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 2px;
+}
+
+.tab-alert-dot.dot-rose {
+  background: #f43f5e;
+  box-shadow: 0 0 6px rgba(244, 63, 94, 0.7);
+}
+
+.tab-alert-dot.dot-amber {
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.7);
 }
 </style>
