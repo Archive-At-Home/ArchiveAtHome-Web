@@ -20,7 +20,7 @@ function buildBackendPartnerConfig(bots) {
     }))
 }
 
-// GET /api/admin/partner-bots -> 查看全部认证第三方合作 Bot + 导出 Go 后端 PARTNER_CLIENTS_JSON
+// GET /api/admin/partner-bots -> 仅限 CF 固定超管（ADMIN_TG_IDS）查看全部官方认证第三方 Bot
 export async function onRequestGet(context) {
   const { request, env } = context
   const auth = await verifyAdminByApiKey(request, env)
@@ -29,6 +29,12 @@ export async function onRequestGet(context) {
       status: auth.status,
       headers: JSON_HEADERS,
     })
+  }
+  if (!auth.isRootTgAdmin) {
+    return new Response(
+      JSON.stringify({ error: '仅限 CF 固定超管（ADMIN_TG_IDS）管理官方认证第三方 Bot' }),
+      { status: 403, headers: JSON_HEADERS }
+    )
   }
 
   const db = getSharedDb(env)
@@ -55,7 +61,7 @@ export async function onRequestGet(context) {
   )
 }
 
-// POST /api/admin/partner-bots -> 新增或更新认证合作 Bot（支持自动签发/轮换 X-Client-Secret）
+// POST /api/admin/partner-bots -> 仅限 CF 固定超管新增或更新官方认证第三方 Bot（自动签发/轮换 X-Client-Secret，实时同步 D1）
 export async function onRequestPost(context) {
   const { request, env } = context
   const auth = await verifyAdminByApiKey(request, env)
@@ -64,6 +70,12 @@ export async function onRequestPost(context) {
       status: auth.status,
       headers: JSON_HEADERS,
     })
+  }
+  if (!auth.isRootTgAdmin) {
+    return new Response(
+      JSON.stringify({ error: '仅限 CF 固定超管（ADMIN_TG_IDS）签发或修改官方认证第三方 Bot' }),
+      { status: 403, headers: JSON_HEADERS }
+    )
   }
 
   const db = getSharedDb(env)
@@ -184,7 +196,7 @@ export async function onRequestPost(context) {
   )
 }
 
-// DELETE /api/admin/partner-bots?client_id=...
+// DELETE /api/admin/partner-bots?client_id=...（仅限 CF 固定超管）
 export async function onRequestDelete(context) {
   const { request, env } = context
   const auth = await verifyAdminByApiKey(request, env)
@@ -193,6 +205,12 @@ export async function onRequestDelete(context) {
       status: auth.status,
       headers: JSON_HEADERS,
     })
+  }
+  if (!auth.isRootTgAdmin) {
+    return new Response(
+      JSON.stringify({ error: '仅限 CF 固定超管（ADMIN_TG_IDS）移除官方认证第三方 Bot' }),
+      { status: 403, headers: JSON_HEADERS }
+    )
   }
 
   const db = getSharedDb(env)

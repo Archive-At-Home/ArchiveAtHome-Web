@@ -96,8 +96,8 @@ const {
 } = useAuthStore()
 
 // Workspace active tab
-const activeTab = ref<'overview' | 'users' | 'ecosystem' | 'sign' | 'mail'>('overview')
-const ecoSubTab = ref<'roles' | 'sponsors' | 'bots'>('roles')
+const activeTab = ref<'overview' | 'users' | 'ecosystem' | 'bots' | 'sign' | 'mail'>('overview')
+const ecoSubTab = ref<'roles' | 'sponsors'>('roles')
 
 // Roles (D1 + env root)
 const loadingEco = ref(false)
@@ -125,15 +125,20 @@ const genCodeMaxUses = ref(1)
 const genCodeNote = ref('')
 const generatingCode = ref(false)
 
-// Partner Bots
+// Partner Bots (CF 固定超管专属)
 const partnerBots = ref<PartnerBotItem[]>([])
 const partnerBackendJson = ref('[]')
+const loadingPartnerBots = ref(false)
 const botClientId = ref('')
 const botUsername = ref('')
 const botDisplayName = ref('')
-const botGpMultiplier = ref(0.5)
-const botQuotaMultiplier = ref(5)
+const botTier = ref<'verified' | 'partner'>('verified')
+const botGpMultiplier = ref(1.0)
+const botQuotaMultiplier = ref(2.0)
 const botPreferNodeId = ref('')
+const botAllowPreviewCheck = ref(true)
+const botAllowOAuthHandoff = ref(true)
+const botEnabled = ref(true)
 const botNote = ref('')
 const savingBot = ref(false)
 
@@ -1028,10 +1033,9 @@ async function loadEcosystemData() {
   if (!isSiteAdmin.value) return
   loadingEco.value = true
   try {
-    const [r, s, b] = await Promise.all([
+    const [r, s] = await Promise.all([
       adminGetRoles(),
       adminGetSponsors(),
-      adminGetPartnerBots(),
     ])
     rootAdminTgIds.value = r.root_admin_tg_ids || []
     rootAdminEmails.value = r.root_admin_emails || []
@@ -1039,13 +1043,74 @@ async function loadEcosystemData() {
     siteRoles.value = r.roles || []
     sponsorList.value = s.sponsors || []
     redeemCodes.value = s.redeem_codes || []
-    partnerBots.value = b.bots || []
-    partnerBackendJson.value = b.backend_json || '[]'
   } catch (err: any) {
     adminError.value = err?.message || '读取生态与权限数据失败'
   } finally {
     loadingEco.value = false
   }
+}
+
+async function loadPartnerBots() {
+  if (!isRootTgAdmin.value) return
+  loadingPartnerBots.value = true
+  try {
+    const b = await adminGetPartnerBots()
+    partnerBots.value = b.bots || []
+    partnerBackendJson.value = b.backend_json || '[]'
+  } catch (err: any) {
+    adminError.value = err?.message || '读取官方认证 Bot 列表失败'
+  } finally {
+    loadingPartnerBots.value = false
+  }
+}
+
+function resetPartnerBotForm() {
+  botClientId.value = ''
+  botUsername.value = ''
+  botDisplayName.value = ''
+  botTier.value = 'verified'
+  botGpMultiplier.value = 1.0
+  botQuotaMultiplier.value = 2.0
+  botPreferNodeId.value = ''
+  botAllowPreviewCheck.value = true
+  botAllowOAuthHandoff.value = true
+  botEnabled.value = true
+  botNote.value = ''
+}
+
+function editPartnerBot(bot: PartnerBotItem) {
+  botClientId.value = bot.client_id
+  botUsername.value = bot.bot_username
+  botDisplayName.value = bot.display_name || ''
+  botTier.value = bot.tier === 'partner' ? 'partner' : 'verified'
+  botGpMultiplier.value = Number(bot.gp_multiplier ?? 1)
+  botQuotaMultiplier.value = Number(bot.quota_multiplier ?? 2)
+  botPreferNodeId.value = bot.prefer_node_id || ''
+  botAllowPreviewCheck.value = Number(bot.allow_preview_check) === 1
+  botAllowOAuthHandoff.value = Number(bot.allow_oauth_handoff) === 1
+  botEnabled.value = Number(bot.enabled) === 1
+  botNote.value = bot.note || ''
+}
+
+function buildPartnerGuideSnippet(bot: PartnerBotItem): string {
+  const apiBase = state.apiBase || 'https://api.archive-at-home.org'
+  return [
+    `# Archive-At-Home 官方认证第三方 Bot 接入凭据`,
+    `展示名称: ${bot.display_name || bot.bot_username} (@${bot.bot_username})`,
+    `API Base: ${apiBase}`,
+    `X-Client: ${bot.client_id}`,
+    `X-Client-Secret: ${bot.client_secret}`,
+    `GP 扣费倍率: ${bot.gp_multiplier}x | 配额倍率: ${bot.quota_multiplier}x`,
+    bot.prefer_node_id ? `优先调度节点: ${bot.prefer_node_id}` : null,
+    Number(bot.allow_oauth_handoff) === 1
+      ? `Telegram 登录回跳地址: ${apiBase}/auth/telegram/login?redirect_url=${encodeURIComponent(`https://t.me/${bot.bot_username}`)}`
+      : null,
+    Number(bot.allow_preview_check) === 1
+      ? `缓存预检接口: GET ${apiBase}/api/v1/partner/cache-check?gallery_id=<gid>&gallery_key=<token>`
+      : null,
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 async function handleAddRole() {
@@ -1172,23 +1237,47 @@ async function handleSavePartnerBot() {
       client_id: botClientId.value.trim(),
       bot_username: botUsername.value.trim(),
       display_name: botDisplayName.value.trim() || undefined,
-      tier: Number(botGpMultiplier.value) < 1 || botPreferNodeId.value.trim() ? 'partner' : 'verified',
+      tier: botTier.value,
       gp_multiplier: Number(botGpMultiplier.value),
       quota_multiplier: Number(botQuotaMultiplier.value),
       prefer_node_id: botPreferNodeId.value.trim() || undefined,
+      allow_preview_check: botAllowPreviewCheck.value,
+      allow_oauth_handoff: botAllowOAuthHandoff.value,
+      enabled: botEnabled.value,
       note: botNote.value.trim() || undefined,
     })
-    adminNotice.value = `已认证合作 Bot @${res.bot.bot_username}（X-Client-Secret 已生成）`
-    botClientId.value = ''
-    botUsername.value = ''
-    botDisplayName.value = ''
-    botPreferNodeId.value = ''
-    botNote.value = ''
-    await loadEcosystemData()
+    adminNotice.value = `✅ 已保存官方认证 Bot @${res.bot.bot_username}（已实时同步至主控 D1、OAuth 回调白名单与官网 /partners 页面）`
+    resetPartnerBotForm()
+    await loadPartnerBots()
   } catch (err: any) {
-    adminError.value = err?.message || '保存合作 Bot 失败'
+    adminError.value = err?.message || '保存认证 Bot 失败'
   } finally {
     savingBot.value = false
+  }
+}
+
+async function handleTogglePartnerBotEnabled(bot: PartnerBotItem) {
+  adminError.value = ''
+  adminNotice.value = ''
+  const nextEnabled = Number(bot.enabled) !== 1
+  try {
+    await adminSavePartnerBot({
+      client_id: bot.client_id,
+      bot_username: bot.bot_username,
+      display_name: bot.display_name,
+      tier: bot.tier === 'partner' ? 'partner' : 'verified',
+      gp_multiplier: bot.gp_multiplier,
+      quota_multiplier: bot.quota_multiplier,
+      prefer_node_id: bot.prefer_node_id || undefined,
+      allow_preview_check: Number(bot.allow_preview_check) === 1,
+      allow_oauth_handoff: Number(bot.allow_oauth_handoff) === 1,
+      enabled: nextEnabled,
+      note: bot.note || undefined,
+    })
+    adminNotice.value = `已${nextEnabled ? '启用' : '停用'}认证 Bot：${bot.client_id}（60 秒内自动同步至主控）`
+    await loadPartnerBots()
+  } catch (err: any) {
+    adminError.value = err?.message || '切换启用状态失败'
   }
 }
 
@@ -1202,12 +1291,14 @@ async function handleRotateBotSecret(bot: PartnerBotItem) {
       gp_multiplier: bot.gp_multiplier,
       quota_multiplier: bot.quota_multiplier,
       prefer_node_id: bot.prefer_node_id || undefined,
+      allow_preview_check: Number(bot.allow_preview_check) === 1,
+      allow_oauth_handoff: Number(bot.allow_oauth_handoff) === 1,
       enabled: Number(bot.enabled) === 1,
       rotate_secret: true,
       note: bot.note || undefined,
     })
-    adminNotice.value = `已轮换 ${bot.client_id} 的 X-Client-Secret，请记得更新后端 PARTNER_CLIENTS_JSON`
-    await loadEcosystemData()
+    adminNotice.value = `已轮换 ${bot.client_id} 的 X-Client-Secret（已实时同步至主控 D1，请将新 Secret 发给对方开发者）`
+    await loadPartnerBots()
   } catch (err: any) {
     adminError.value = err?.message || '轮换 Secret 失败'
   }
@@ -1216,10 +1307,10 @@ async function handleRotateBotSecret(bot: PartnerBotItem) {
 async function handleDeletePartnerBot(clientId: string) {
   try {
     await adminDeletePartnerBot(clientId)
-    adminNotice.value = `已移除合作 Bot：${clientId}`
-    await loadEcosystemData()
+    adminNotice.value = `已移除认证 Bot：${clientId}`
+    await loadPartnerBots()
   } catch (err: any) {
-    adminError.value = err?.message || '删除合作 Bot 失败'
+    adminError.value = err?.message || '删除认证 Bot 失败'
   }
 }
 
@@ -1235,6 +1326,7 @@ onMounted(async () => {
       loadDefenseMode(),
       loadUserStats(),
       isRootTgAdmin.value ? loadNodeNotifications() : Promise.resolve(),
+      isRootTgAdmin.value ? loadPartnerBots() : Promise.resolve(),
     ])
   } else if (canViewMonitor.value) {
     activeTab.value = 'overview'
@@ -1253,6 +1345,7 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
       loadDefenseMode(),
       loadUserStats(),
       rootAdmin ? loadNodeNotifications() : Promise.resolve(),
+      rootAdmin ? loadPartnerBots() : Promise.resolve(),
     ])
   } else if (monitor) {
     activeTab.value = 'overview'
@@ -1389,6 +1482,16 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
           >
             <Shield :size="15" />
             <span>生态与权限</span>
+          </button>
+          <button
+            v-if="isRootTgAdmin"
+            type="button"
+            class="admin-tab"
+            :class="{ active: activeTab === 'bots' }"
+            @click="activeTab = 'bots'; adminError = ''; loadPartnerBots()"
+          >
+            <Cpu :size="15" />
+            <span>官方认证 Bot</span>
           </button>
           <button
             type="button"
@@ -2145,14 +2248,6 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
               >
                 赞助与兑换码 ({{ sponsorList.filter((s) => s.status === 'active').length }})
               </button>
-              <button
-                type="button"
-                class="mode-pill"
-                :class="{ active: ecoSubTab === 'bots' }"
-                @click="ecoSubTab = 'bots'"
-              >
-                认证合作 Bot ({{ partnerBots.length }})
-              </button>
             </div>
             <button
               type="button"
@@ -2407,86 +2502,149 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
             </section>
           </template>
 
-          <!-- Sub-tab 3: 认证第三方合作 Bot -->
-          <section v-else class="aah-card section-card">
+        </template>
+
+        <!-- ═══════════════════════════════════════════ -->
+        <!-- Tab 4: 官方认证第三方 Bot 管理（仅 CF 固定超管） -->
+        <!-- ═══════════════════════════════════════════ -->
+        <template v-else-if="isRootTgAdmin && activeTab === 'bots'">
+          <section class="aah-card section-card">
             <div class="section-head">
               <div class="section-title">
-                <Cpu :size="18" class="text-indigo" />
-                <h2>认证第三方合作 Bot 管理</h2>
+                <Cpu :size="18" class="text-sky" />
+                <h2>官方认证第三方 Bot 颁发与管理</h2>
               </div>
-              <button
-                type="button"
-                class="aah-btn aah-btn-secondary btn-sm"
-                @click="copyValue('partner-json', partnerBackendJson)"
-              >
-                <Check v-if="copiedTag === 'partner-json'" :size="13" />
-                <Copy v-else :size="13" />
-                <span>{{ copiedTag === 'partner-json' ? '已复制后端 JSON' : '复制 PARTNER_CLIENTS_JSON' }}</span>
-              </button>
+              <div class="ustat-head-actions">
+                <span class="aah-badge aah-badge-indigo">仅 CF 固定超管可见</span>
+                <button
+                  type="button"
+                  class="aah-btn aah-btn-secondary btn-sm"
+                  :disabled="loadingPartnerBots"
+                  @click="loadPartnerBots"
+                >
+                  <Loader2 v-if="loadingPartnerBots" :size="13" class="spin" />
+                  <RefreshCw v-else :size="13" />
+                  <span>刷新</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="aah-alert aah-alert-sky msg-box">
+              <Info :size="16" class="shrink-icon" />
+              <div>
+                <strong>全链路自动同步：</strong>签发或修改后直接写入共享 D1，主控 <code>aah-server</code>（60 秒内自动生效，无需再手动配置 <code>PARTNER_CLIENTS_JSON</code>）、OAuth 登录回跳白名单（<code>t.me/&lt;Bot&gt;</code>）以及官网公开页面 <a href="/partners" target="_blank">/partners</a> 都会自动同步。
+              </div>
             </div>
 
             <form class="eco-form" @submit.prevent="handleSavePartnerBot">
               <div class="controls-grid">
                 <div class="form-field">
-                  <label>Client ID（对方请求头 X-Client）</label>
-                  <input v-model="botClientId" type="text" class="aah-input aah-mono" placeholder="bot/partner-ddvd" required />
+                  <label>Client ID *（对方请求头 <code>X-Client</code>）</label>
+                  <input v-model="botClientId" type="text" class="aah-input aah-mono" placeholder="例如 bot/partner-xxx" required />
                 </div>
                 <div class="form-field">
-                  <label>Telegram Bot 用户名</label>
-                  <input v-model="botUsername" type="text" class="aah-input aah-mono" placeholder="@PartnerArchiveBot" required />
+                  <label>Telegram Bot 用户名 *（不含 @ 或自动去除）</label>
+                  <input v-model="botUsername" type="text" class="aah-input aah-mono" placeholder="例如 PartnerArchiveBot" required />
                 </div>
                 <div class="form-field">
-                  <label>展示名称</label>
-                  <input v-model="botDisplayName" type="text" class="aah-input" placeholder="例如 DDVD 合作归档 Bot" />
+                  <label>对外展示名称（官网 /partners 卡片标题）</label>
+                  <input v-model="botDisplayName" type="text" class="aah-input" placeholder="留空默认使用 Bot 用户名" />
+                </div>
+                <div class="form-field">
+                  <label>官方认证等级</label>
+                  <select v-model="botTier" class="aah-select">
+                    <option value="verified">verified · 官方认证 Bot</option>
+                    <option value="partner">partner · 深度合作 Partner 级</option>
+                  </select>
                 </div>
                 <div class="form-field">
                   <label>GP 扣费倍率（0=免扣，0.5=半价，1=原价）</label>
                   <input v-model.number="botGpMultiplier" type="number" step="0.1" min="0" max="5" class="aah-input aah-mono" required />
                 </div>
                 <div class="form-field">
-                  <label>配额上限倍率（如 5 = 5 倍上限）</label>
+                  <label>配额上限倍率（如 2 = 2 倍容量上限）</label>
                   <input v-model.number="botQuotaMultiplier" type="number" step="0.5" min="0.5" max="100" class="aah-input aah-mono" required />
                 </div>
                 <div class="form-field">
-                  <label>优先调度节点 ID（选填，例如 node-ddvd233）</label>
-                  <input v-model="botPreferNodeId" type="text" class="aah-input aah-mono" placeholder="留空走公共负载均衡" />
+                  <label>优先调度节点 ID（选填，供自有节点合作方）</label>
+                  <input v-model="botPreferNodeId" type="text" class="aah-input aah-mono" placeholder="留空走公共负载均衡池" />
+                </div>
+                <div class="form-field">
+                  <label>对外简介 / 备注（选填，展示于 /partners）</label>
+                  <input v-model="botNote" type="text" class="aah-input" placeholder="例如 支持内联画廊预览与一键原档解析" />
                 </div>
               </div>
-              <div class="form-field">
-                <label>备注（选填）</label>
-                <input v-model="botNote" type="text" class="aah-input" placeholder="例如 最大节点贡献者专属合作 Bot，支持预览预检" />
+
+              <div class="notify-filter-btns" style="margin: 6px 0 14px;">
+                <label class="bot-check-item">
+                  <input v-model="botEnabled" type="checkbox" />
+                  <span>启用认证（停用时拒绝密钥且从 /partners 隐藏）</span>
+                </label>
+                <label class="bot-check-item">
+                  <input v-model="botAllowPreviewCheck" type="checkbox" />
+                  <span>允许调用缓存预检接口（<code>/api/v1/partner/cache-check</code>）</span>
+                </label>
+                <label class="bot-check-item">
+                  <input v-model="botAllowOAuthHandoff" type="checkbox" />
+                  <span>允许 OAuth 登录回跳（自动加入 <code>t.me/&lt;Bot&gt;</code> 白名单）</span>
+                </label>
               </div>
-              <div>
+
+              <div class="notify-filter-btns">
                 <button type="submit" class="aah-btn aah-btn-primary" :disabled="savingBot">
                   <Loader2 v-if="savingBot" :size="14" class="spin" />
                   <Save v-else :size="14" />
-                  <span>签发 / 更新合作 Bot 认证</span>
+                  <span>签发 / 更新认证 Bot</span>
+                </button>
+                <button
+                  v-if="botClientId || botUsername"
+                  type="button"
+                  class="aah-btn aah-btn-secondary"
+                  @click="resetPartnerBotForm"
+                >
+                  <span>清空表单</span>
                 </button>
               </div>
             </form>
 
             <div v-if="!partnerBots.length" class="empty-nodes">
               <Cpu :size="24" />
-              <p>暂无已认证合作 Bot，在上方或管理 Bot 里使用 <code>/addbot</code> 即可颁发认证</p>
+              <p>暂无已认证第三方 Bot，在上方填写 Client ID 与 Bot 用户名即可一键签发密钥</p>
             </div>
             <div v-else class="mail-list">
-              <div v-for="b in partnerBots" :key="b.client_id" class="eco-bot-card">
+              <div v-for="b in partnerBots" :key="b.client_id" class="eco-bot-card" :style="{ opacity: Number(b.enabled) === 1 ? 1 : 0.6 }">
                 <div class="eco-row-item" style="border: 0; padding: 0; background: transparent;">
                   <div class="eco-row-main">
-                    <span class="aah-badge aah-badge-emerald">{{ b.tier === 'partner' ? 'Partner 合作级' : '官方认证' }}</span>
+                    <span class="aah-badge" :class="Number(b.enabled) === 1 ? (b.tier === 'partner' ? 'aah-badge-emerald' : 'aah-badge-sky') : 'aah-badge-rose'">
+                      {{ Number(b.enabled) !== 1 ? '已停用' : b.tier === 'partner' ? 'Partner 合作级' : '官方认证' }}
+                    </span>
                     <strong>{{ b.display_name }}</strong>
-                    <span class="aah-mono eco-meta">@{{ b.bot_username }}</span>
+                    <a :href="`https://t.me/${b.bot_username}`" target="_blank" rel="noopener noreferrer" class="aah-mono eco-meta">@{{ b.bot_username }}</a>
                     <span class="aah-badge aah-badge-indigo aah-mono">{{ b.client_id }}</span>
                   </div>
                   <div class="mail-item-badges">
                     <button
                       type="button"
-                      class="aah-btn aah-btn-secondary btn-sm"
-                      @click="copyValue('sec-' + b.client_id, b.client_secret)"
+                      class="aah-btn aah-btn-primary btn-sm"
+                      @click="copyValue('guide-' + b.client_id, buildPartnerGuideSnippet(b))"
                     >
-                      <Check v-if="copiedTag === 'sec-' + b.client_id" :size="13" />
+                      <Check v-if="copiedTag === 'guide-' + b.client_id" :size="13" />
                       <Copy v-else :size="13" />
-                      <span>{{ copiedTag === 'sec-' + b.client_id ? '已复制 Secret' : '复制 Secret' }}</span>
+                      <span>{{ copiedTag === 'guide-' + b.client_id ? '已复制接入模板' : '复制接入凭据' }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-secondary btn-sm"
+                      @click="editPartnerBot(b)"
+                    >
+                      编辑
+                    </button>
+                    <button
+                      type="button"
+                      class="aah-btn aah-btn-secondary btn-sm"
+                      @click="handleTogglePartnerBotEnabled(b)"
+                    >
+                      {{ Number(b.enabled) === 1 ? '停用' : '启用' }}
                     </button>
                     <button
                       type="button"
@@ -2508,7 +2666,8 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
                   <span>GP 倍率: <b>{{ b.gp_multiplier }}x</b></span>
                   <span>· 配额上限: <b>{{ b.quota_multiplier }}x</b></span>
                   <span v-if="b.prefer_node_id">· 优先节点: <b>{{ b.prefer_node_id }}</b></span>
-                  <span>· 预览预检: <b>{{ b.allow_preview_check ? '开启' : '关闭' }}</b></span>
+                  <span>· 缓存预检: <b>{{ Number(b.allow_preview_check) === 1 ? '开启' : '关闭' }}</b></span>
+                  <span>· OAuth 回跳: <b>{{ Number(b.allow_oauth_handoff) === 1 ? '白名单已放行' : '关闭' }}</b></span>
                   <span v-if="b.note">· {{ b.note }}</span>
                 </div>
               </div>
@@ -4503,5 +4662,22 @@ watch([isSiteAdmin, isRootTgAdmin, canViewMonitor], async ([admin, rootAdmin, mo
 .tab-alert-dot.dot-amber {
   background: #f59e0b;
   box-shadow: 0 0 6px rgba(245, 158, 11, 0.7);
+}
+
+.bot-check-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+  cursor: pointer;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.bot-check-item input {
+  accent-color: #6366f1;
 }
 </style>
